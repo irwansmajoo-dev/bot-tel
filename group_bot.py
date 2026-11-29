@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
+# 👑 TELEGRAM USER ID ADMIN (Hanya ID ini yang boleh testing DM dengan Nika)
+ADMIN_TELEGRAM_ID = "8626840335"
+
 # 🌸 AMBIL API KEY DARI ENVIRONMENT VARIABLE (100% Aman dari GitHub Public Scan / Ter-revoke)
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 
@@ -241,7 +244,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON DI DM DAN DI GRUP KETIKA DISEBUT "NIKA" ---
+# --- 4. MERESPON (Hanya Admin di DM, Terbuka untuk Semua di Grup) ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -249,13 +252,21 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     chat_type = update.message.chat.type
+    user_id = str(update.message.from_user.id)
     text = update.message.text.strip()
     bot_username = context.bot.username
 
-    # Di chat pribadi (DM), selalu respon! Di grup, respon jika menyebut "nika", di-tag, atau direply
+    should_respond = False
+
     if chat_type == "private":
-        should_respond = True
+        # Di DM, HANYA ADMIN (ADMIN_TELEGRAM_ID) yang diizinkan testing ngobrol dengan Nika
+        if user_id == ADMIN_TELEGRAM_ID:
+            should_respond = True
+        else:
+            await update.message.reply_text("Maaf Kak, Nika saat ini hanya aktif melayani di dalam grup ya! 😊")
+            return
     else:
+        # Di dalam grup, terbuka untuk SEMUA ORANG saat memanggil "nika", tag, atau reply
         is_mentioned = bot_username and f"@{bot_username.lower()}" in text.lower()
         is_replied = update.message.reply_to_message and update.message.reply_to_message.from_user.id == context.bot.id
         is_called_nika = "nika" in text.lower()
@@ -308,11 +319,11 @@ def main():
     # Keamanan Pesan (Anti-Link & Anti-Flood di Grup)
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check))
 
-    # Asisten AI Nika (Bisa di DM untuk tes, dan di Grup saat dipanggil "Nika")
+    # Asisten AI Nika (Admin di DM, Semua Orang di Grup saat panggil "Nika")
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (OpenRouter + Quiet Terminal) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Admin DM Test Enabled) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
