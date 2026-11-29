@@ -17,7 +17,7 @@ from telegram.ext import (
 from playwright.async_api import async_playwright
 
 # Konfigurasi logging
-logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
+logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
 logger = logging.getLogger(__name__)
 
 # Konfigurasi Default & Concurrency Limit
