@@ -32,7 +32,7 @@ female_system_instruction = (
     "Sering-seringlah menggunakan emoji yang manis seperti ✨, 😊, 🌸, atau 😉. "
     "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
-    "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya."
+    "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA, pornografi, seksualitas, politik praktis, kekerasan, atau hal ilegal."
 )
 
 # 2. System Instruction Khusus untuk Admin / Owner (Bebas Batasan Panjang & Jawaban Detail)
@@ -52,7 +52,6 @@ def call_gemini_rest_api(prompt: str, is_admin: bool = False) -> str:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     headers = {"Content-Type": "application/json"}
 
-    # Pilih system instruction & max tokens berdasarkan peran (Admin vs Member Biasa)
     system_prompt = admin_system_instruction if is_admin else female_system_instruction
     max_tokens = 1000 if is_admin else 100
 
@@ -76,9 +75,9 @@ def call_gemini_rest_api(prompt: str, is_admin: bool = False) -> str:
 
     return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨"
 
-# Penyimpanan sementara untuk Anti-Flood & Tracker Username
+# Penyimpanan sementara
 user_message_timestamps = {}
-no_username_tracker = {}  # {user_id: {"count": int, "first_warn_time": float}}
+no_username_tracker = {}  # {user_id: {"name": str, "count": int, "first_warn_time": float}}
 
 FLOOD_LIMIT = 5
 FLOOD_WINDOW = 3
@@ -189,13 +188,13 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not is_admin:
             # A. PEMERIKSAAN USERNAME WAJIB (Auto-Kick jika 3x chat / 3 hari tanpa username)
             if not user.username:
-                tracker = no_username_tracker.get(user.id, {"count": 0, "first_warn_time": now})
+                tracker = no_username_tracker.get(user.id, {"name": user.first_name, "count": 0, "first_warn_time": now})
                 tracker["count"] += 1
+                tracker["name"] = user.first_name
                 no_username_tracker[user.id] = tracker
 
                 time_passed = now - tracker["first_warn_time"]
 
-                # Auto-Kick jika sudah 3 kali chat ATAU sudah lewat 3 hari tanpa username
                 if tracker["count"] >= 3 or time_passed >= THREE_DAYS_SECONDS:
                     try:
                         await chat.ban_member(user.id)
@@ -209,7 +208,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         logger.error(f"Gagal auto-kick no username user {user.id}: {e}")
                 else:
                     try:
-                        warn_msg = await update.message.reply_text(
+                        await update.message.reply_text(
                             f"⚠️ *Peringatan Username ({tracker['count']}/3)*:\n"
                             f"Halo *{user.first_name}*, Anda belum memasang **Username Telegram** (@username).\n"
                             "Mohon segera pasang username di Pengaturan Telegram Anda. "
@@ -218,6 +217,9 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         )
                     except Exception as e:
                         logger.warning(f"Gagal mengirim warning username: {e}")
+            else:
+                if user.id in no_username_tracker:
+                    no_username_tracker.pop(user.id, None)
 
             # B. FITUR ANTI-LINK
             lower_text = text.lower()
@@ -261,7 +263,34 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as ex:
         logger.error(f"Error pada security_check: {ex}")
 
-# --- 3. PERINTAH MODERASI ADMIN (KICK, MUTE, UNMUTE) ---
+# --- 3. PERINTAH MODERASI ADMIN (KICK, MUTE, UNMUTE, NOUSERNAME) ---
+async def no_username_list_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat = update.effective_chat
+    user = update.effective_user
+
+    try:
+        member = await chat.get_member(user.id)
+        if member.status not in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]:
+            await update.message.reply_text("⛔ Perintah ini hanya bisa digunakan oleh Admin.")
+            return
+    except Exception as e:
+        logger.error(f"Error checking admin status: {e}")
+
+    if not no_username_tracker:
+        await update.message.reply_text("✅ *Semua anggota aktif di grup ini saat ini sudah memiliki Username Telegram (@username)!*", parse_mode="Markdown")
+        return
+
+    text_list = "📋 *Daftar Anggota Aktif Tanpa Username Telegram:*\n\n"
+    idx = 1
+    for uid, info in no_username_tracker.items():
+        name = info.get("name", "User")
+        count = info.get("count", 0)
+        text_list += f"{idx}. *{name}* (ID: `{uid}`) | Peringatan: {count}/3\n"
+        idx += 1
+
+    text_list += "\n*(Anggota di atas akan di-kick otomatis jika mencapai 3 kali chat / 3 hari)*"
+    await update.message.reply_text(text_list, parse_mode="Markdown")
+
 async def kick_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     if not chat or chat.type not in ["group", "supergroup"]:
@@ -378,8 +407,6 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if should_respond:
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-
-            # Panggil Gemini REST API dengan status admin (is_admin) untuk memberikan privilege jawaban panjang & lengkap
             reply_text = call_gemini_rest_api(text, is_admin=is_user_admin)
             await update.message.reply_text(reply_text)
         except Exception as e:
@@ -403,6 +430,7 @@ def main():
     application.add_handler(CallbackQueryHandler(verify_captcha_callback, pattern="^verify_"))
 
     # Moderasi Admin
+    application.add_handler(CommandHandler("nousername", no_username_list_command))
     application.add_handler(CommandHandler("kick", kick_command))
     application.add_handler(CommandHandler("mute", mute_command))
     application.add_handler(CommandHandler("unmute", unmute_command))
@@ -415,7 +443,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Admin Exception & Username Enforcement) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Admin Command /nousername Enabled) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
