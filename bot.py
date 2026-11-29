@@ -404,22 +404,17 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
 def main():
     TOKEN = "9105646262:AAFuc9L_R0HDQsMAoi3bs-um9_tqO_YYm0I"
 
-    while True:
-        try:
-            application = Application.builder().token(TOKEN).build()
+    application = Application.builder().token(TOKEN).build()
 
-            application.add_handler(CommandHandler("start", start))
-            application.add_handler(CommandHandler("cek", check_command))
-            application.add_handler(CommandHandler("myid", myid_command))
-            application.add_handler(CommandHandler("resetdevice", reset_device_command))
-            application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
-            application.add_error_handler(error_handler)
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("cek", check_command))
+    application.add_handler(CommandHandler("myid", myid_command))
+    application.add_handler(CommandHandler("resetdevice", reset_device_command))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
+    application.add_error_handler(error_handler)
 
-            print("🤖 Bot Telegram (With Professional Intro /start) sedang berjalan...")
-            application.run_polling(drop_pending_updates=True)
-        except Exception as e:
-            logger.error(f"Koneksi terputus: {e}. Mencoba menghubungkan kembali dalam 5 detik...")
-            time.sleep(5)
+    print("🤖 Bot Telegram (Clean & Stable) sedang berjalan...")
+    application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
     main()
