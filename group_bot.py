@@ -19,10 +19,10 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
-# 🌸 AMBIL API KEY DARI ENVIRONMENT VARIABLE (Aman dari GitHub Public Scan / Ter-revoke)
-OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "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")
+# 🌸 AMBIL API KEY DARI ENVIRONMENT VARIABLE (100% Aman dari GitHub Public Scan / Ter-revoke)
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 
-if OPENROUTER_API_KEY and OPENROUTER_API_KEY != "MASUKKAN_API_KEY_OPENROUTER_ANDA_DI_SINI":
+if OPENROUTER_API_KEY:
     try:
         openai_client = OpenAI(
             base_url="https://openrouter.ai/api/v1",
