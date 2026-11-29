@@ -6,23 +6,22 @@ import requests
 from telegram import Update, ChatMember, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import (
     Application,
-    CommandHandler,
     MessageHandler,
+    CommandHandler,
     CallbackQueryHandler,
     filters,
     ContextTypes,
 )
 
-# Konfigurasi logging (Level WARNING agar terminal bersih dari HTTP request)
-logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
+# Konfigurasi logging
+logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
 # 👑 TELEGRAM USER ID ADMIN (Hanya ID ini yang boleh testing DM dengan Nika)
 ADMIN_TELEGRAM_ID = "8626840335"
 
-# 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE (100% Bebas Protobuf & Aman dari Git Public Scan)
+# 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 female_system_instruction = (
@@ -32,11 +31,12 @@ female_system_instruction = (
     "Sering-seringlah menggunakan emoji yang manis seperti ✨, 😊, 🌸, atau 😉. "
     "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
-    "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya. Jika ada yang menanyakan topik tersebut, tolak dengan sangat sopan dan alihkan pembicaraan dengan senyuman manis."
+    "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya."
 )
 
 def call_gemini_rest_api(prompt: str) -> str:
     if not GEMINI_API_KEY:
+        logger.warning("GEMINI_API_KEY belum diset di environment variable!")
         return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum diset di VPS. ✨"
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
@@ -125,59 +125,66 @@ async def verify_captcha_callback(update: Update, context: ContextTypes.DEFAULT_
             logger.error(f"Error captcha verification: {e}")
             await query.answer("❌ Gagal melakukan verifikasi.", show_alert=True)
 
-# --- 2. ANTI-LINK & ANTI-FLOOD (Hanya di Grup) ---
+# --- 2. ANTI-LINK & ANTI-FLOOD (Hanya di Grup - Protected Try-Except) ---
 async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.message.chat or update.message.chat.type not in ["group", "supergroup"]:
-        return
-    if update.message.from_user.is_bot:
-        return
+    try:
+        if not update.message or not update.message.chat or update.message.chat.type not in ["group", "supergroup"]:
+            return
+        if update.message.from_user.is_bot:
+            return
 
-    chat = update.effective_chat
-    user = update.effective_user
-    text = update.message.text or update.message.caption or ""
+        chat = update.effective_chat
+        user = update.effective_user
+        text = update.message.text or update.message.caption or ""
 
-    member = await chat.get_member(user.id)
-    is_admin = member.status in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]
+        is_admin = False
+        try:
+            member = await chat.get_member(user.id)
+            is_admin = member.status in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]
+        except Exception as e:
+            logger.warning(f"Gagal mengecek status admin user {user.id}: {e}")
 
-    if not is_admin:
-        lower_text = text.lower()
-        if "http://" in lower_text or "https://" in lower_text or "www." in lower_text or "t.me/" in lower_text:
-            try:
-                await update.message.delete()
-                warning_msg = await chat.send_message(
-                    f"⚠️ @{user.username or user.first_name}, dilarang membagikan *link/tautan* di grup ini ya! Pesan dihapus.",
-                    parse_mode="Markdown"
-                )
-                await asyncio.sleep(5)
-                await warning_msg.delete()
-                return
-            except Exception as e:
-                logger.warning(f"Gagal menghapus link: {e}")
+        if not is_admin:
+            lower_text = text.lower()
+            if "http://" in lower_text or "https://" in lower_text or "www." in lower_text or "t.me/" in lower_text:
+                try:
+                    await update.message.delete()
+                    warning_msg = await chat.send_message(
+                        f"⚠️ @{user.username or user.first_name}, dilarang membagikan *link/tautan* di grup ini ya! Pesan dihapus.",
+                        parse_mode="Markdown"
+                    )
+                    await asyncio.sleep(5)
+                    await warning_msg.delete()
+                    return
+                except Exception as e:
+                    logger.warning(f"Gagal menghapus link: {e}")
 
-        now = time.time()
-        timestamps = user_message_timestamps.get(user.id, [])
-        timestamps = [t for t in timestamps if now - t < FLOOD_WINDOW]
-        timestamps.append(now)
-        user_message_timestamps[user.id] = timestamps
+            now = time.time()
+            timestamps = user_message_timestamps.get(user.id, [])
+            timestamps = [t for t in timestamps if now - t < FLOOD_WINDOW]
+            timestamps.append(now)
+            user_message_timestamps[user.id] = timestamps
 
-        if len(timestamps) > FLOOD_LIMIT:
-            try:
-                await update.message.delete()
-                await chat.restrict_member(
-                    user.id,
-                    permissions=ChatPermissions(can_send_messages=False),
-                    until_date=int(now + 300)
-                )
-                flood_msg = await chat.send_message(
-                    f"🛑 @{user.username or user.first_name} terdeteksi melakukan *FLOODING (Spam Cepat)*!\n"
-                    "Anda telah di-mute otomatis selama 5 menit.",
-                    parse_mode="Markdown"
-                )
-                await asyncio.sleep(8)
-                await flood_msg.delete()
-                return
-            except Exception as e:
-                logger.warning(f"Gagal memproses anti-flood: {e}")
+            if len(timestamps) > FLOOD_LIMIT:
+                try:
+                    await update.message.delete()
+                    await chat.restrict_member(
+                        user.id,
+                        permissions=ChatPermissions(can_send_messages=False),
+                        until_date=int(now + 300)
+                    )
+                    flood_msg = await chat.send_message(
+                        f"🛑 @{user.username or user.first_name} terdeteksi melakukan *FLOODING (Spam Cepat)*!\n"
+                        "Anda telah di-mute otomatis selama 5 menit.",
+                        parse_mode="Markdown"
+                    )
+                    await asyncio.sleep(8)
+                    await flood_msg.delete()
+                    return
+                except Exception as e:
+                    logger.warning(f"Gagal memproses anti-flood: {e}")
+    except Exception as ex:
+        logger.error(f"Error pada security_check: {ex}")
 
 # --- 3. PERINTAH MODERASI ADMIN (KICK, MUTE, UNMUTE) ---
 async def kick_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -186,10 +193,13 @@ async def kick_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Perintah ini hanya bisa digunakan di dalam grup.")
         return
     user = update.effective_user
-    member = await chat.get_member(user.id)
-    if member.status not in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]:
-        await update.message.reply_text("⛔ Perintah ini hanya bisa digunakan oleh Admin.")
-        return
+    try:
+        member = await chat.get_member(user.id)
+        if member.status not in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]:
+            await update.message.reply_text("⛔ Perintah ini hanya bisa digunakan oleh Admin.")
+            return
+    except Exception as e:
+        logger.error(f"Error checking admin status for kick: {e}")
 
     if not update.message.reply_to_message:
         await update.message.reply_text("⚠️ Reply pesan anggota yang ingin di-kick dengan `/kick`.")
@@ -209,10 +219,13 @@ async def mute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Perintah ini hanya bisa digunakan di dalam grup.")
         return
     user = update.effective_user
-    member = await chat.get_member(user.id)
-    if member.status not in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]:
-        await update.message.reply_text("⛔ Perintah ini hanya bisa digunakan oleh Admin.")
-        return
+    try:
+        member = await chat.get_member(user.id)
+        if member.status not in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]:
+            await update.message.reply_text("⛔ Perintah ini hanya bisa digunakan oleh Admin.")
+            return
+    except Exception as e:
+        logger.error(f"Error checking admin status for mute: {e}")
 
     if not update.message.reply_to_message:
         await update.message.reply_text("⚠️ Reply pesan anggota yang ingin di-mute dengan `/mute`.")
@@ -232,10 +245,13 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Perintah ini hanya bisa digunakan di dalam grup.")
         return
     user = update.effective_user
-    member = await chat.get_member(user.id)
-    if member.status not in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]:
-        await update.message.reply_text("⛔ Perintah ini hanya bisa digunakan oleh Admin.")
-        return
+    try:
+        member = await chat.get_member(user.id)
+        if member.status not in [ChatMember.ADMINISTRATOR, ChatMember.OWNER]:
+            await update.message.reply_text("⛔ Perintah ini hanya bisa digunakan oleh Admin.")
+            return
+    except Exception as e:
+        logger.error(f"Error checking admin status for unmute: {e}")
 
     if not update.message.reply_to_message:
         await update.message.reply_text("⚠️ Reply pesan anggota yang ingin di-unmute dengan `/unmute`.")
@@ -257,7 +273,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON (Admin di DM, Terbuka untuk Semua di Grup saat dipanggil "Nika") ---
+# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -272,14 +288,12 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     should_respond = False
 
     if chat_type == "private":
-        # Di DM, HANYA ADMIN (ADMIN_TELEGRAM_ID) yang diizinkan testing ngobrol dengan Nika
         if user_id == ADMIN_TELEGRAM_ID:
             should_respond = True
         else:
             await update.message.reply_text("Maaf Kak, Nika saat ini hanya aktif melayani di dalam grup ya! 😊")
             return
     else:
-        # Di dalam grup, terbuka untuk SEMUA ORANG saat memanggil "nika", tag, atau reply
         is_mentioned = bot_username and f"@{bot_username.lower()}" in text.lower()
         is_replied = update.message.reply_to_message and update.message.reply_to_message.from_user.id == context.bot.id
         is_called_nika = "nika" in text.lower()
@@ -315,11 +329,11 @@ def main():
     # Keamanan Pesan (Anti-Link & Anti-Flood di Grup)
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check))
 
-    # Asisten AI Nika (Gemini REST API)
+    # Asisten AI Nika (Gemini 3.5 Flash-Lite)
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Gemini REST API + Quiet Terminal) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Model: gemini-3.5-flash-lite) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
