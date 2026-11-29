@@ -285,6 +285,9 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     bot_username = context.bot.username
 
+    # Logging diagnostik untuk memverifikasi apakah Telegram mengirimkan pesan grup ke bot
+    logger.warning(f"📩 [MESSAGE RECEIVED] ChatType: {chat_type} | UserID: {user_id} | Text: '{text}'")
+
     should_respond = False
 
     if chat_type == "private":
@@ -333,7 +336,7 @@ def main():
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Model: gemini-3.5-flash-lite) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Diagnostic Logging Enabled) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
