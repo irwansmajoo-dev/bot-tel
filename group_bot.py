@@ -2,16 +2,16 @@ import logging
 import os
 import time
 import asyncio
+import requests
 from telegram import Update, ChatMember, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import (
     Application,
-    MessageHandler,
     CommandHandler,
+    MessageHandler,
     CallbackQueryHandler,
     filters,
     ContextTypes,
 )
-from openai import OpenAI
 
 # Konfigurasi logging (Level WARNING agar terminal bersih dari HTTP request)
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
@@ -22,21 +22,8 @@ logging.getLogger("werkzeug").setLevel(logging.WARNING)
 # 👑 TELEGRAM USER ID ADMIN (Hanya ID ini yang boleh testing DM dengan Nika)
 ADMIN_TELEGRAM_ID = "8626840335"
 
-# 🌸 AMBIL API KEY DARI ENVIRONMENT VARIABLE (100% Aman dari GitHub Public Scan / Ter-revoke)
-OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
-
-if OPENROUTER_API_KEY:
-    try:
-        openai_client = OpenAI(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=OPENROUTER_API_KEY,
-        )
-        logger.info("OpenRouter Client berhasil diinisialisasi.")
-    except Exception as e:
-        logger.error(f"Gagal inisialisasi OpenRouter Client: {e}")
-        openai_client = None
-else:
-    openai_client = None
+# 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE (100% Bebas Protobuf & Aman dari Git Public Scan)
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
@@ -47,6 +34,32 @@ female_system_instruction = (
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya. Jika ada yang menanyakan topik tersebut, tolak dengan sangat sopan dan alihkan pembicaraan dengan senyuman manis."
 )
+
+def call_gemini_rest_api(prompt: str) -> str:
+    if not GEMINI_API_KEY:
+        return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum diset di VPS. ✨"
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
+    headers = {"Content-Type": "application/json"}
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "systemInstruction": {"parts": [{"text": female_system_instruction}]},
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 100
+        }
+    }
+    try:
+        resp = requests.post(url, headers=headers, json=payload, timeout=10)
+        data = resp.json()
+        if "candidates" in data and len(data["candidates"]) > 0:
+            return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        elif "error" in data:
+            logger.error(f"Gemini REST API Error: {data['error'].get('message', 'Unknown')}")
+    except Exception as e:
+        logger.error(f"Error HTTP request ke Gemini API: {e}")
+
+    return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨"
 
 # Penyimpanan sementara untuk Anti-Flood
 user_message_timestamps = {}
@@ -244,7 +257,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON (Hanya Admin di DM, Terbuka untuk Semua di Grup) ---
+# --- 4. MERESPON (Admin di DM, Terbuka untuk Semua di Grup saat dipanggil "Nika") ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -273,29 +286,12 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         should_respond = is_mentioned or is_replied or is_called_nika
 
     if should_respond:
-        if not openai_client:
-            await update.message.reply_text("Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum siap. ✨")
-            return
-
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-
-            completion = openai_client.chat.completions.create(
-                model="baidu/ernie-5.5-flash-preview:free",
-                messages=[
-                    {"role": "system", "content": female_system_instruction},
-                    {"role": "user", "content": text}
-                ],
-                temperature=0.7,
-                max_tokens=100
-            )
-
-            message_content = completion.choices[0].message.content if completion and completion.choices else ""
-            reply_text = message_content.strip() if message_content else "Hmm, apa ya? 😊"
+            reply_text = call_gemini_rest_api(text)
             await update.message.reply_text(reply_text)
         except Exception as e:
-            logger.error(f"Error Internal OpenRouter AI: {e}")
-            await update.message.reply_text("Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨")
+            logger.error(f"Error Internal Answer Message: {e}")
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     logger.error(f"Global Error Handler: {context.error}")
@@ -319,11 +315,11 @@ def main():
     # Keamanan Pesan (Anti-Link & Anti-Flood di Grup)
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check))
 
-    # Asisten AI Nika (Admin di DM, Semua Orang di Grup saat panggil "Nika")
+    # Asisten AI Nika (Gemini REST API)
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Admin DM Test Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Gemini REST API + Quiet Terminal) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
