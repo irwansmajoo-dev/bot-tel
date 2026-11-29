@@ -1,14 +1,16 @@
+from __future__ import annotations
 import logging
 import asyncio
 import time
 import json
 import os
 import requests
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
     CommandHandler,
     MessageHandler,
+    CallbackQueryHandler,
     filters,
     ContextTypes,
 )
@@ -256,7 +258,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "❌ *Akses Ditolak*\n\n"
                 "Device ID ini sudah terdaftar di akun Telegram lain!\n"
                 "1 Device ID hanya dapat digunakan oleh 1 akun Telegram.\n\n"
-                "*(Jika ingin ganti akun, silakan minta Admin untuk mereset.)*",
+                "*(Jika Kamu salah akun, silakan minta Admin untuk mereset.)*",
                 parse_mode="Markdown"
             )
             return
@@ -399,7 +401,7 @@ def main():
             application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
             application.add_error_handler(error_handler)
 
-            print("🤖 Bot Telegram (Clean & Without Cancel) sedang berjalan...")
+            print("🤖 Bot Telegram (Python Version Compatible) sedang berjalan...")
             application.run_polling(drop_pending_updates=True)
         except Exception as e:
             logger.error(f"Koneksi terputus: {e}. Mencoba menghubungkan kembali dalam 5 detik...")
