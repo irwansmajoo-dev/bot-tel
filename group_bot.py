@@ -2,25 +2,37 @@ import logging
 import os
 import time
 import asyncio
-import requests
 from telegram import Update, ChatMember, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import (
     Application,
-    CommandHandler,
     MessageHandler,
+    CommandHandler,
     CallbackQueryHandler,
     filters,
     ContextTypes,
 )
+from openai import OpenAI
 
-# Konfigurasi logging (Disamakan dengan bot.py: level WARNING agar terminal bersih dari HTTP request)
+# Konfigurasi logging (Disamakan dengan bot.py: level WARNING agar terminal bersih)
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
-# 🌸 KONFIGURASI GEMINI API (HTTP REST Direct - 100% Bebas Protobuf & Kompatibel Semua Versi Python)
-GEMINI_API_KEY = "AQ.Ab8RN6InNHbVgjrb1c9gmhUP2ovuy26y68c1qOZ8H2A_VM602w"  # Ganti dengan API key Gemini Anda yang berawalan AIzaSy...
+# 🌸 KONFIGURASI OPENROUTER AI (100% Aman dari Ban & Bebas Protobuf Error)
+OPENROUTER_API_KEY = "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"  # Ganti dengan API key OpenRouter Anda (berawalan sk-or-v1-...)
+
+if OPENROUTER_API_KEY and OPENROUTER_API_KEY != "MASUKKAN_API_KEY_OPENROUTER_ANDA_DI_SINI":
+    try:
+        openai_client = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=OPENROUTER_API_KEY,
+        )
+    except Exception as e:
+        logger.error(f"Gagal inisialisasi OpenRouter Client: {e}")
+        openai_client = None
+else:
+    openai_client = None
 
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
@@ -31,32 +43,6 @@ female_system_instruction = (
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya. Jika ada yang menanyakan topik tersebut, tolak dengan sangat sopan dan alihkan pembicaraan dengan senyuman manis."
 )
-
-def call_gemini_rest_api(prompt: str) -> str:
-    if not GEMINI_API_KEY or GEMINI_API_KEY == "MASUKKAN_API_KEY_GEMINI_ANDA_DI_SINI":
-        return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum siap. ✨"
-
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
-    headers = {"Content-Type": "application/json"}
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": female_system_instruction}]},
-        "generationConfig": {
-            "temperature": 0.7,
-            "maxOutputTokens": 100
-        }
-    }
-    try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=10)
-        data = resp.json()
-        if "candidates" in data and len(data["candidates"]) > 0:
-            return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        elif "error" in data:
-            logger.error(f"Gemini REST API Error: {data['error'].get('message', 'Unknown')}")
-    except Exception as e:
-        logger.error(f"Error HTTP request ke Gemini API: {e}")
-
-    return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨"
 
 # Penyimpanan sementara untuk Anti-Flood
 user_message_timestamps = {}
@@ -265,7 +251,7 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     bot_username = context.bot.username
 
-    # Jika di chat pribadi (DM), selalu respon! Di grup, respon jika menyebut "nika", di-tag, atau direply
+    # Di chat pribadi (DM), selalu respon! Di grup, respon jika menyebut "nika", di-tag, atau direply
     if chat_type == "private":
         should_respond = True
     else:
@@ -275,12 +261,29 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         should_respond = is_mentioned or is_replied or is_called_nika
 
     if should_respond:
+        if not openai_client:
+            await update.message.reply_text("Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum siap. ✨")
+            return
+
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-            reply_text = call_gemini_rest_api(text)
+
+            completion = openai_client.chat.completions.create(
+                model="baidu/ernie-5.5-flash-preview:free",
+                messages=[
+                    {"role": "system", "content": female_system_instruction},
+                    {"role": "user", "content": text}
+                ],
+                temperature=0.7,
+                max_tokens=100
+            )
+
+            message_content = completion.choices[0].message.content if completion and completion.choices else ""
+            reply_text = message_content.strip() if message_content else "Hmm, apa ya? 😊"
             await update.message.reply_text(reply_text)
         except Exception as e:
-            logger.error(f"Error Internal Answer Message: {e}")
+            logger.error(f"Error Internal OpenRouter AI: {e}")
+            await update.message.reply_text("Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨")
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     logger.error(f"Global Error Handler: {context.error}")
@@ -304,11 +307,11 @@ def main():
     # Keamanan Pesan (Anti-Link & Anti-Flood di Grup)
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check))
 
-    # Asisten AI Nika (Bisa di DM untuk tes, dan di Grup saat dipanggil "Nika")
+    # Asisten AI Nika (OpenRouter AI)
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Quiet Terminal & DM Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Powered by OpenRouter AI) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
