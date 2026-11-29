@@ -11,33 +11,36 @@ from telegram.ext import (
     filters,
     ContextTypes,
 )
-from google import genai
+import google.generativeai as genai
 
 # Konfigurasi logging
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# 🌸 KONFIGURASI GEMINI AI DENGAN GOOGLE-GENAI (SDK RESMI TERBARU)
+# 🌸 KONFIGURASI GEMINI AI (Kompatibel Python 3.8+)
 GEMINI_API_KEY = "AQ.Ab8RN6LBaKYl4iCqovunsbXu0QSfEhyDAoGOZp9p4dozcUsWjw"  # Ganti dengan API key Gemini Anda yang berawalan AIzaSy...
 
 if GEMINI_API_KEY and GEMINI_API_KEY != "YOUR_GEMINI_API_KEY_HERE":
     try:
-        ai_client = genai.Client(api_key=GEMINI_API_KEY)
+        genai.configure(api_key=GEMINI_API_KEY)
+        female_system_instruction = (
+            "Kamu adalah asisten virtual wanita bernama Nika yang bertugas di dalam grup Telegram. "
+            "Sifatmu ramah, ceria, hangat, suka membantu, dan asik diajak ngobrol. "
+            "Gunakan bahasa Indonesia yang santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
+            "Sering-seringlah menggunakan emoji yang manis seperti ✨, 😊, 🌸, atau 😉. "
+            "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
+            "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
+            "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya. Jika ada yang menanyakan topik tersebut, tolak dengan sangat sopan dan alihkan pembicaraan dengan senyuman manis."
+        )
+        ai_model = genai.GenerativeModel(
+            model_name="gemini-3.5-flash-lite",
+            system_instruction=female_system_instruction
+        )
     except Exception as e:
-        logger.error(f"Gagal inisialisasi Google GenAI Client: {e}")
-        ai_client = None
+        logger.error(f"Gagal inisialisasi Google GenAI: {e}")
+        ai_model = None
 else:
-    ai_client = None
-
-female_system_instruction = (
-    "Kamu adalah asisten virtual wanita bernama Nika yang bertugas di dalam grup Telegram. "
-    "Sifatmu ramah, ceria, hangat, suka membantu, dan asik diajak ngobrol. "
-    "Gunakan bahasa Indonesia yang santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
-    "Sering-seringlah menggunakan emoji yang manis seperti ✨, 😊, 🌸, atau 😉. "
-    "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
-    "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
-    "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya. Jika ada yang menanyakan topik tersebut, tolak dengan sangat sopan dan alihkan pembicaraan dengan senyuman manis."
-)
+    ai_model = None
 
 # Penyimpanan sementara untuk Anti-Flood
 user_message_timestamps = {}
@@ -258,22 +261,13 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     should_respond = is_mentioned or is_replied or is_called_nika
 
     if should_respond:
-        if not ai_client:
+        if not ai_model:
             return
 
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
 
-            response = ai_client.models.generate_content(
-                model='gemini-3.5-flash-lite',
-                contents=text,
-                config={
-                    'system_instruction': female_system_instruction,
-                    'temperature': 0.7,
-                    'max_output_tokens': 100
-                }
-            )
-
+            response = ai_model.generate_content(text)
             message_content = response.text if response and hasattr(response, 'text') else ""
             reply_text = message_content.strip() if message_content else "Hmm, apa ya? 😊"
             await update.message.reply_text(reply_text)
@@ -306,7 +300,7 @@ def main():
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Eksklusif Hanya di Grup) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Python 3.8 Compatible) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
