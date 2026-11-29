@@ -75,13 +75,12 @@ def call_gemini_rest_api(prompt: str, is_admin: bool = False) -> str:
 
     return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨"
 
-# Penyimpanan sementara
 user_message_timestamps = {}
-no_username_tracker = {}  # {user_id: {"name": str, "count": int, "first_warn_time": float}}
+no_username_tracker = {}
 
 FLOOD_LIMIT = 5
 FLOOD_WINDOW = 3
-THREE_DAYS_SECONDS = 3 * 86400  # 3 hari dalam detik
+THREE_DAYS_SECONDS = 3 * 86400
 
 # --- 0. PROTEKSI OTOMATIS: AUTO-LEAVE JIKA DI-ADD KE GRUP TIDAK DIKENAL ---
 async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -108,12 +107,12 @@ async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT
                 except Exception as e:
                     logger.error(f"Error auto leaving group: {e}")
 
-# --- 1. MURNI PESAN SAMBUTAN UNTUK ANGGOTA BARU (TANPA CAPTCHA MUTE) ---
-async def process_new_member_welcome(chat, member, context, target_message=None):
+# --- 1. MURNI PESAN SAMBUTAN UNTUK ANGGOTA BARU ---
+async def process_new_member_welcome(chat, member, context):
     if member.id == context.bot.id:
         return
 
-    logger.info(f"Member baru bergabung di grup {chat.title}: {member.first_name} ({member.id})")
+    logger.warning(f"📩 [MEMBER JOIN DETECTED] Member baru bergabung di grup '{chat.title}': {member.first_name} ({member.id})")
     name = member.first_name
 
     welcome_text = (
@@ -123,18 +122,16 @@ async def process_new_member_welcome(chat, member, context, target_message=None)
     )
 
     try:
-        if target_message:
-            await target_message.reply_text(welcome_text, parse_mode="Markdown")
-        else:
-            await chat.send_message(welcome_text, parse_mode="Markdown")
+        await chat.send_message(welcome_text, parse_mode="Markdown")
+        logger.warning(f"✅ Sukses mengirim pesan sambutan untuk {name}")
     except Exception as e:
-        logger.error(f"Gagal mengirim pesan sambutan: {e}")
+        logger.error(f"❌ Gagal mengirim pesan sambutan: {e}")
 
 async def welcome_new_members(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     if update.message and update.message.new_chat_members:
         for member in update.message.new_chat_members:
-            await process_new_member_welcome(chat, member, context, update.message)
+            await process_new_member_welcome(chat, member, context)
 
 async def welcome_chat_member_updated(update: Update, context: ContextTypes.DEFAULT_TYPE):
     result = update.chat_member
@@ -168,7 +165,6 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.warning(f"Gagal mengecek status admin user {user.id}: {e}")
 
         if not is_admin:
-            # A. PEMERIKSAAN USERNAME WAJIB (Auto-Kick jika 3x chat / 3 hari tanpa username)
             if not user.username:
                 tracker = no_username_tracker.get(user.id, {"name": user.first_name, "count": 0, "first_warn_time": now})
                 tracker["count"] += 1
@@ -203,7 +199,6 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if user.id in no_username_tracker:
                     no_username_tracker.pop(user.id, None)
 
-            # B. FITUR ANTI-LINK
             lower_text = text.lower()
             if "http://" in lower_text or "https://" in lower_text or "www." in lower_text or "t.me/" in lower_text:
                 try:
@@ -218,7 +213,6 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 except Exception as e:
                     logger.warning(f"Gagal menghapus link: {e}")
 
-            # C. FITUR ANTI-FLOOD
             timestamps = user_message_timestamps.get(user.id, [])
             timestamps = [t for t in timestamps if now - t < FLOOD_WINDOW]
             timestamps.append(now)
@@ -407,7 +401,7 @@ def main():
     # Proteksi Auto-Leave jika di-add orang asing
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, check_bot_added_to_group), group=0)
 
-    # Sambutan Murni untuk Member Baru (Tanpa Captcha Mute)
+    # Sambutan Murni untuk Member Baru (Dual Trigger: Service Message & ChatMemberUpdated)
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, welcome_new_members), group=0)
     application.add_handler(ChatMemberHandler(welcome_chat_member_updated, ChatMemberHandler.CHAT_MEMBER), group=0)
 
@@ -425,7 +419,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Pure Welcome Message Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Pure Direct Welcome Enabled) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
