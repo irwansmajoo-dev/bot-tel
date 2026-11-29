@@ -19,9 +19,11 @@ fi
 echo "📥 Memperbarui pustaka Python..."
 pip install python-telegram-bot playwright requests Pillow flask
 
-# 4. Matikan semua proses bot yang sedang berjalan
+# 4. Matikan semua proses bot milik user saat ini (tanpa izin root)
 echo "🛑 Menghentikan proses bot lama..."
-pkill -f python
+pkill -u $USER -f python
+pkill -u $USER -f run_all.py
+sleep 2
 
 # 5. Jalankan kembali master runner di latar belakang (24/7)
 echo "🚀 Menjalankan ulang bot di latar belakang..."
