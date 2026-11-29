@@ -3,12 +3,11 @@ import os
 import time
 import asyncio
 import requests
-from telegram import Update, ChatMember, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
+from telegram import Update, ChatMember, ChatPermissions
 from telegram.ext import (
     Application,
     MessageHandler,
     CommandHandler,
-    CallbackQueryHandler,
     ChatMemberHandler,
     filters,
     ContextTypes,
@@ -109,36 +108,25 @@ async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT
                 except Exception as e:
                     logger.error(f"Error auto leaving group: {e}")
 
-# --- 1. WELCOME CAPTCHA (HANDLER UNTUK MEMBER BARU) ---
+# --- 1. MURNI PESAN SAMBUTAN UNTUK ANGGOTA BARU (TANPA CAPTCHA MUTE) ---
 async def process_new_member_welcome(chat, member, context, target_message=None):
     if member.id == context.bot.id:
         return
 
     logger.info(f"Member baru bergabung di grup {chat.title}: {member.first_name} ({member.id})")
-
-    try:
-        await chat.restrict_member(
-            member.id,
-            permissions=ChatPermissions(can_send_messages=False)
-        )
-    except Exception as e:
-        logger.warning(f"Gagal membatasi izin member baru (pastikan bot adalah Admin dengan hak Restrict Members): {e}")
-
     name = member.first_name
-    keyboard = [[InlineKeyboardButton("✅ Saya Manusia (Verifikasi)", callback_data=f"verify_{member.id}")]]
-    reply_markup = InlineKeyboardMarkup(keyboard)
 
-    text_msg = (
-        f"👋 Halo *{name}*! Selamat datang di grup. 🌸\n\n"
-        "🛡️ *Sistem Keamanan Grup*:\n"
-        "Untuk mencegah akun bot otomatis (*spam*), silakan klik tombol verifikasi di bawah ini agar bisa mulai mengirim pesan:"
+    welcome_text = (
+        f"👋 Halo *{name}*! Selamat datang di grup *{chat.title}*! 🌸\n\n"
+        "Senang banget kamu bisa bergabung di sini! "
+        "Jangan lupa baca aturan grup dulu ya, dan kalau mau ngobrol atau tanya-tanya, panggil aja Nika! 😊"
     )
 
     try:
         if target_message:
-            await target_message.reply_text(text_msg, parse_mode="Markdown", reply_markup=reply_markup)
+            await target_message.reply_text(welcome_text, parse_mode="Markdown")
         else:
-            await chat.send_message(text_msg, parse_mode="Markdown", reply_markup=reply_markup)
+            await chat.send_message(welcome_text, parse_mode="Markdown")
     except Exception as e:
         logger.error(f"Gagal mengirim pesan sambutan: {e}")
 
@@ -158,38 +146,6 @@ async def welcome_chat_member_updated(update: Update, context: ContextTypes.DEFA
 
     if old_status in [ChatMember.LEFT, ChatMember.BANNED] and new_status in [ChatMember.MEMBER, ChatMember.RESTRICTED]:
         await process_new_member_welcome(update.effective_chat, user, context)
-
-async def verify_captcha_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    data = query.data
-    user_id = update.effective_user.id
-
-    if data.startswith("verify_"):
-        target_id = int(data.replace("verify_", ""))
-        if user_id != target_id:
-            await query.answer("⚠️ Tombol ini bukan untuk Anda!", show_alert=True)
-            return
-
-        chat = update.effective_chat
-        try:
-            await chat.restrict_member(
-                user_id,
-                permissions=ChatPermissions(
-                    can_send_messages=True,
-                    can_send_media_messages=True,
-                    can_send_polls=True,
-                    can_send_other_messages=True,
-                    can_add_web_page_previews=True
-                )
-            )
-            await query.answer("✅ Verifikasi Berhasil! Selamat bergabung.", show_alert=True)
-            await query.edit_message_text(
-                f"🎉 Verifikasi berhasil! *{update.effective_user.first_name}* sekarang sudah bisa mengobrol di grup. 🌸",
-                parse_mode="Markdown"
-            )
-        except Exception as e:
-            logger.error(f"Error captcha verification: {e}")
-            await query.answer("❌ Gagal verifikasi. Pastikan bot adalah Admin dengan izin Restrict Members.", show_alert=True)
 
 # --- 2. ANTI-LINK, ANTI-FLOOD, & PEMERIKSAAN USERNAME WAJIB ---
 async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -212,6 +168,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.warning(f"Gagal mengecek status admin user {user.id}: {e}")
 
         if not is_admin:
+            # A. PEMERIKSAAN USERNAME WAJIB (Auto-Kick jika 3x chat / 3 hari tanpa username)
             if not user.username:
                 tracker = no_username_tracker.get(user.id, {"name": user.first_name, "count": 0, "first_warn_time": now})
                 tracker["count"] += 1
@@ -224,7 +181,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     try:
                         await chat.ban_member(user.id)
                         await chat.send_message(
-                            f"👢 Anggota *{user.first_name}* telah dikeluarkan otomatis (*Auto-Kick*) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
+                            f"BOOT Anggota *{user.first_name}* telah dikeluarkan otomatis (*Auto-Kick*) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
                             parse_mode="Markdown"
                         )
                         no_username_tracker.pop(user.id, None)
@@ -246,6 +203,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if user.id in no_username_tracker:
                     no_username_tracker.pop(user.id, None)
 
+            # B. FITUR ANTI-LINK
             lower_text = text.lower()
             if "http://" in lower_text or "https://" in lower_text or "www." in lower_text or "t.me/" in lower_text:
                 try:
@@ -260,6 +218,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 except Exception as e:
                     logger.warning(f"Gagal menghapus link: {e}")
 
+            # C. FITUR ANTI-FLOOD
             timestamps = user_message_timestamps.get(user.id, [])
             timestamps = [t for t in timestamps if now - t < FLOOD_WINDOW]
             timestamps.append(now)
@@ -448,10 +407,9 @@ def main():
     # Proteksi Auto-Leave jika di-add orang asing
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, check_bot_added_to_group), group=0)
 
-    # Keamanan & Captcha (Dua Jalur: StatusUpdate & ChatMemberHandler untuk Supergrup/Topik)
+    # Sambutan Murni untuk Member Baru (Tanpa Captcha Mute)
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, welcome_new_members), group=0)
     application.add_handler(ChatMemberHandler(welcome_chat_member_updated, ChatMemberHandler.CHAT_MEMBER), group=0)
-    application.add_handler(CallbackQueryHandler(verify_captcha_callback, pattern="^verify_"))
 
     # Moderasi Admin
     application.add_handler(CommandHandler("nousername", no_username_list_command))
@@ -467,7 +425,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Dual New Member Event Handler Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Pure Welcome Message Enabled) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
