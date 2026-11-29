@@ -125,7 +125,7 @@ async def verify_captcha_callback(update: Update, context: ContextTypes.DEFAULT_
             logger.error(f"Error captcha verification: {e}")
             await query.answer("❌ Gagal melakukan verifikasi.", show_alert=True)
 
-# --- 2. ANTI-LINK & ANTI-FLOOD (Hanya di Grup - Protected Try-Except) ---
+# --- 2. ANTI-LINK & ANTI-FLOOD (Hanya di Grup - Group 1) ---
 async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         if not update.message or not update.message.chat or update.message.chat.type not in ["group", "supergroup"]:
@@ -273,7 +273,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") ---
+# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") - Group 2 ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -285,7 +285,6 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     bot_username = context.bot.username
 
-    # Logging diagnostik untuk memverifikasi apakah Telegram mengirimkan pesan grup ke bot
     logger.warning(f"📩 [MESSAGE RECEIVED] ChatType: {chat_type} | UserID: {user_id} | Text: '{text}'")
 
     should_respond = False
@@ -329,14 +328,15 @@ def main():
     application.add_handler(CommandHandler("mute", mute_command))
     application.add_handler(CommandHandler("unmute", unmute_command))
 
-    # Keamanan Pesan (Anti-Link & Anti-Flood di Grup)
-    application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check))
+    # Keamanan Pesan (Anti-Link & Anti-Flood) -> Handler Group 1
+    application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check), group=1)
 
-    # Asisten AI Nika (Gemini 3.5 Flash-Lite)
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
+    # Asisten AI Nika -> Handler Group 2 (Dipisah agar tidak terblokir oleh Group 1)
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages), group=2)
+
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Diagnostic Logging Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Multi-Group Handler Isolation) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
