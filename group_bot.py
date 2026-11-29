@@ -2,6 +2,7 @@ import logging
 import os
 import time
 import asyncio
+import html
 import requests
 from telegram import Update, ChatMember, ChatPermissions
 from telegram.ext import (
@@ -18,13 +19,13 @@ logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-# 👑 TELEGRAM USER ID ADMIN
-ADMIN_TELEGRAM_ID = "8626840335"
+# 👑 TELEGRAM USER ID ADMIN & TOKEN DARI ENVIRONMENT VARIABLE
+ADMIN_TELEGRAM_ID = os.environ.get("ADMIN_TELEGRAM_ID", "8626840335")
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9289008708:AAHTa8sAmCho90-kMi05udMB4ckzoXmUGic")
 
 # 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
-# 1. System Instruction Standar untuk Member Biasa (Singkat, Padat, Maksimal 1-2 Kalimat)
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
     "Sifatmu ramah, ceria, hangat, suka membantu, dan asik diajak ngobrol. "
@@ -35,7 +36,6 @@ female_system_instruction = (
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA, pornografi, seksualitas, politik praktis, kekerasan, atau hal ilegal."
 )
 
-# 2. System Instruction Khusus untuk Admin / Owner (Bebas Batasan Panjang & Jawaban Detail)
 admin_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
     "Sifatmu ramah, ceria, hangat, sangat patuh, dan berdedikasi penuh kepada Admin/Owner. "
@@ -77,6 +77,8 @@ def call_gemini_rest_api(prompt: str, is_admin: bool = False) -> str:
 
 user_message_timestamps = {}
 no_username_tracker = {}
+welcomed_cache = {}  # {(chat_id, user_id): timestamp}
+WELCOME_COOLDOWN = 30
 
 FLOOD_LIMIT = 5
 FLOOD_WINDOW = 3
@@ -96,10 +98,10 @@ async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT
             if adder_id != ADMIN_TELEGRAM_ID:
                 try:
                     await chat.send_message(
-                        "⚠️ *Akses Ditolak*\n\n"
+                        "⚠️ <b>Akses Ditolak</b>\n\n"
                         "Maaf, bot ini adalah bot privat eksklusif dan tidak diizinkan berada di grup ini.\n"
                         "Bot akan keluar dari grup secara otomatis.",
-                        parse_mode="Markdown"
+                        parse_mode="HTML"
                     )
                     await asyncio.sleep(2)
                     await chat.leave()
@@ -107,23 +109,39 @@ async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT
                 except Exception as e:
                     logger.error(f"Error auto leaving group: {e}")
 
-# --- 1. MURNI PESAN SAMBUTAN UNTUK ANGGOTA BARU ---
-async def process_new_member_welcome(chat, member, context):
-    if member.id == context.bot.id:
+# --- 1. PESAN SAMBUTAN UNTUK ANGGOTA BARU (DEDUPE & HTML SAFE) ---
+async def process_new_member_welcome(chat, user, context, target_message=None):
+    if not user or user.is_bot:
         return
 
-    logger.warning(f"📩 [MEMBER JOIN DETECTED] Member baru bergabung di grup '{chat.title}': {member.first_name} ({member.id})")
-    name = member.first_name
+    chat_id = chat.id
+    user_id = user.id
+    now = time.time()
+
+    cache_key = (chat_id, user_id)
+    if cache_key in welcomed_cache:
+        if now - welcomed_cache[cache_key] < WELCOME_COOLDOWN:
+            logger.info(f"Welcome deduplicated for user {user.first_name} ({user_id}) in chat {chat_id}")
+            return
+    welcomed_cache[cache_key] = now
+
+    logger.warning(f"📩 [MEMBER JOIN DETECTED] Member baru bergabung di grup '{chat.title}': {user.first_name} ({user_id})")
+
+    safe_name = html.escape(user.first_name or "Teman")
+    safe_chat_title = html.escape(chat.title or "Grup Ini")
 
     welcome_text = (
-        f"👋 Halo *{name}*! Selamat datang di grup *{chat.title}*! 🌸\n\n"
+        f"👋 Halo <b>{safe_name}</b>! Selamat datang di grup <b>{safe_chat_title}</b>! 🌸\n\n"
         "Senang banget kamu bisa bergabung di sini! "
         "Jangan lupa baca aturan grup dulu ya, dan kalau mau ngobrol atau tanya-tanya, panggil aja Nika! 😊"
     )
 
     try:
-        await chat.send_message(welcome_text, parse_mode="Markdown")
-        logger.warning(f"✅ Sukses mengirim pesan sambutan untuk {name}")
+        if target_message:
+            await target_message.reply_text(welcome_text, parse_mode="HTML")
+        else:
+            await chat.send_message(welcome_text, parse_mode="HTML")
+        logger.warning(f"✅ Sukses mengirim pesan sambutan untuk {user.first_name}")
     except Exception as e:
         logger.error(f"❌ Gagal mengirim pesan sambutan: {e}")
 
@@ -131,7 +149,7 @@ async def welcome_new_members(update: Update, context: ContextTypes.DEFAULT_TYPE
     chat = update.effective_chat
     if update.message and update.message.new_chat_members:
         for member in update.message.new_chat_members:
-            await process_new_member_welcome(chat, member, context)
+            await process_new_member_welcome(chat, member, context, update.message)
 
 async def welcome_chat_member_updated(update: Update, context: ContextTypes.DEFAULT_TYPE):
     result = update.chat_member
@@ -177,8 +195,8 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     try:
                         await chat.ban_member(user.id)
                         await chat.send_message(
-                            f"BOOT Anggota *{user.first_name}* telah dikeluarkan otomatis (*Auto-Kick*) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
-                            parse_mode="Markdown"
+                            f"👢 Anggota <b>{html.escape(user.first_name)}</b> telah dikeluarkan otomatis (<i>Auto-Kick</i>) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
+                            parse_mode="HTML"
                         )
                         no_username_tracker.pop(user.id, None)
                         return
@@ -187,11 +205,11 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 else:
                     try:
                         await update.message.reply_text(
-                            f"⚠️ *Peringatan Username ({tracker['count']}/3)*:\n"
-                            f"Halo *{user.first_name}*, Anda belum memasang **Username Telegram** (@username).\n"
+                            f"⚠️ <b>Peringatan Username ({tracker['count']}/3)</b>:\n"
+                            f"Halo <b>{html.escape(user.first_name)}</b>, Anda belum memasang <b>Username Telegram</b> (@username).\n"
                             "Mohon segera pasang username di Pengaturan Telegram Anda. "
                             "Jika dalam 3 kali chat / 3 hari tidak memasang username, Anda akan dikeluarkan dari grup otomatis. 🌸",
-                            parse_mode="Markdown"
+                            parse_mode="HTML"
                         )
                     except Exception as e:
                         logger.warning(f"Gagal mengirim warning username: {e}")
@@ -204,8 +222,8 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 try:
                     await update.message.delete()
                     warning_msg = await chat.send_message(
-                        f"⚠️ @{user.username or user.first_name}, dilarang membagikan *link/tautan* di grup ini ya! Pesan dihapus.",
-                        parse_mode="Markdown"
+                        f"⚠️ @{html.escape(user.username or user.first_name)}, dilarang membagikan <b>link/tautan</b> di grup ini ya! Pesan dihapus.",
+                        parse_mode="HTML"
                     )
                     await asyncio.sleep(5)
                     await warning_msg.delete()
@@ -227,9 +245,9 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         until_date=int(now + 300)
                     )
                     flood_msg = await chat.send_message(
-                        f"🛑 @{user.username or user.first_name} terdeteksi melakukan *FLOODING (Spam Cepat)*!\n"
+                        f"🛑 @{html.escape(user.username or user.first_name)} terdeteksi melakukan <b>FLOODING (Spam Cepat)</b>!\n"
                         "Anda telah di-mute otomatis selama 5 menit.",
-                        parse_mode="Markdown"
+                        parse_mode="HTML"
                     )
                     await asyncio.sleep(8)
                     await flood_msg.delete()
@@ -239,7 +257,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as ex:
         logger.error(f"Error pada security_check: {ex}")
 
-# --- 3. PERINTAH MODERASI ADMIN (KICK, MUTE, UNMUTE, NOUSERNAME) ---
+# --- 3. PERINTAH MODERASI ADMIN ---
 async def no_username_list_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     user = update.effective_user
@@ -253,19 +271,19 @@ async def no_username_list_command(update: Update, context: ContextTypes.DEFAULT
         logger.error(f"Error checking admin status: {e}")
 
     if not no_username_tracker:
-        await update.message.reply_text("✅ *Semua anggota aktif di grup ini saat ini sudah memiliki Username Telegram (@username)!*", parse_mode="Markdown")
+        await update.message.reply_text("✅ <b>Semua anggota aktif di grup ini saat ini sudah memiliki Username Telegram (@username)!</b>", parse_mode="HTML")
         return
 
-    text_list = "📋 *Daftar Anggota Aktif Tanpa Username Telegram:*\n\n"
+    text_list = "📋 <b>Daftar Anggota Aktif Tanpa Username Telegram:</b>\n\n"
     idx = 1
     for uid, info in no_username_tracker.items():
-        name = info.get("name", "User")
+        name = html.escape(info.get("name", "User"))
         count = info.get("count", 0)
-        text_list += f"{idx}. *{name}* (ID: `{uid}`) | Peringatan: {count}/3\n"
+        text_list += f"{idx}. <b>{name}</b> (ID: <code>{uid}</code>) | Peringatan: {count}/3\n"
         idx += 1
 
-    text_list += "\n*(Anggota di atas akan di-kick otomatis jika mencapai 3 kali chat / 3 hari)*"
-    await update.message.reply_text(text_list, parse_mode="Markdown")
+    text_list += "\n<i>(Anggota di atas akan di-kick otomatis jika mencapai 3 kali chat / 3 hari)</i>"
+    await update.message.reply_text(text_list, parse_mode="HTML")
 
 async def kick_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
@@ -288,7 +306,7 @@ async def kick_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     target = update.message.reply_to_message.from_user
     try:
         await chat.ban_member(target.id)
-        await update.message.reply_text(f"👢 Anggota *{target.first_name}* berhasil dikeluarkan dari grup.", parse_mode="Markdown")
+        await update.message.reply_text(f"👢 Anggota <b>{html.escape(target.first_name)}</b> berhasil dikeluarkan dari grup.", parse_mode="HTML")
     except Exception as e:
         logger.error(f"Error kick command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengeluarkan anggota tersebut.")
@@ -314,7 +332,7 @@ async def mute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     target = update.message.reply_to_message.from_user
     try:
         await chat.restrict_member(target.id, permissions=ChatPermissions(can_send_messages=False))
-        await update.message.reply_text(f"🔇 Anggota *{target.first_name}* telah dibungkam (*mute*).", parse_mode="Markdown")
+        await update.message.reply_text(f"🔇 Anggota <b>{html.escape(target.first_name)}</b> telah dibungkam (<i>mute</i>).", parse_mode="HTML")
     except Exception as e:
         logger.error(f"Error mute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal membungkam anggota tersebut.")
@@ -343,12 +361,18 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             target.id,
             permissions=ChatPermissions(
                 can_send_messages=True,
-                can_send_media_messages=True,
+                can_send_audios=True,
+                can_send_documents=True,
+                can_send_photos=True,
+                can_send_videos=True,
+                can_send_video_notes=True,
+                can_send_voice_notes=True,
                 can_send_polls=True,
-                can_send_other_messages=True
+                can_send_other_messages=True,
+                can_add_web_page_previews=True
             )
         )
-        await update.message.reply_text(f"🔊 Anggota *{target.first_name}* sudah diizinkan berbicara kembali.", parse_mode="Markdown")
+        await update.message.reply_text(f"🔊 Anggota <b>{html.escape(target.first_name)}</b> sudah diizinkan berbicara kembali.", parse_mode="HTML")
     except Exception as e:
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
@@ -392,16 +416,14 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     logger.error(f"Global Error Handler: {context.error}")
 
 def main():
-    TOKEN = "9289008708:AAHTa8sAmCho90-kMi05udMB4ckzoXmUGic"
-
-    application = Application.builder().token(TOKEN).build()
+    application = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
 
     group_filter = filters.ChatType.GROUP | filters.ChatType.SUPERGROUP
 
-    # Proteksi Auto-Leave jika di-add orang asing
-    application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, check_bot_added_to_group), group=0)
+    # Proteksi Auto-Leave jika di-add orang asing (Group -1)
+    application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, check_bot_added_to_group), group=-1)
 
-    # Sambutan Murni untuk Member Baru (Dual Trigger: Service Message & ChatMemberUpdated)
+    # Sambutan untuk Member Baru (Group 0)
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, welcome_new_members), group=0)
     application.add_handler(ChatMemberHandler(welcome_chat_member_updated, ChatMemberHandler.CHAT_MEMBER), group=0)
 
@@ -419,8 +441,8 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Pure Direct Welcome Enabled) sedang berjalan...")
-    application.run_polling(drop_pending_updates=True)
+    print("🤖 Bot Asisten & Moderasi (Expert Refactor Ready) sedang berjalan...")
+    application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
     main()
