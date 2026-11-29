@@ -18,12 +18,13 @@ logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-# 👑 TELEGRAM USER ID ADMIN (Hanya ID ini yang berhak memasukkan bot ke grup & testing DM)
+# 👑 TELEGRAM USER ID ADMIN
 ADMIN_TELEGRAM_ID = "8626840335"
 
 # 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
+# 1. System Instruction Standar untuk Member Biasa (Singkat, Padat, Maksimal 1-2 Kalimat)
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
     "Sifatmu ramah, ceria, hangat, suka membantu, dan asik diajak ngobrol. "
@@ -34,23 +35,37 @@ female_system_instruction = (
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya."
 )
 
-def call_gemini_rest_api(prompt: str) -> str:
+# 2. System Instruction Khusus untuk Admin / Owner (Bebas Batasan Panjang & Jawaban Detail)
+admin_system_instruction = (
+    "Kamu adalah asisten virtual wanita bernama Nika. "
+    "Sifatmu ramah, ceria, hangat, sangat patuh, dan berdedikasi penuh kepada Admin/Owner. "
+    "Gunakan bahasa Indonesia yang santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
+    "Sering-seringlah menggunakan emoji manis ✨, 😊, 🌸. "
+    "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang sangat lengkap, detail, mendalam, dan bebas dari batasan panjang kalimat! Bantu Admin dengan informasi semaksimal mungkin."
+)
+
+def call_gemini_rest_api(prompt: str, is_admin: bool = False) -> str:
     if not GEMINI_API_KEY:
         logger.warning("GEMINI_API_KEY belum diset di environment variable!")
         return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum diset di VPS. ✨"
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     headers = {"Content-Type": "application/json"}
+
+    # Pilih system instruction & max tokens berdasarkan peran (Admin vs Member Biasa)
+    system_prompt = admin_system_instruction if is_admin else female_system_instruction
+    max_tokens = 1000 if is_admin else 100
+
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": female_system_instruction}]},
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
         "generationConfig": {
             "temperature": 0.7,
-            "maxOutputTokens": 100
+            "maxOutputTokens": max_tokens
         }
     }
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=10)
+        resp = requests.post(url, headers=headers, json=payload, timeout=12)
         data = resp.json()
         if "candidates" in data and len(data["candidates"]) > 0:
             return data["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -61,10 +76,13 @@ def call_gemini_rest_api(prompt: str) -> str:
 
     return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨"
 
-# Penyimpanan sementara untuk Anti-Flood
+# Penyimpanan sementara untuk Anti-Flood & Tracker Username
 user_message_timestamps = {}
+no_username_tracker = {}  # {user_id: {"count": int, "first_warn_time": float}}
+
 FLOOD_LIMIT = 5
 FLOOD_WINDOW = 3
+THREE_DAYS_SECONDS = 3 * 86400  # 3 hari dalam detik
 
 # --- 0. PROTEKSI OTOMATIS: AUTO-LEAVE JIKA DI-ADD KE GRUP TIDAK DIKENAL ---
 async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -75,7 +93,6 @@ async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT
             adder_id = str(adder.id) if adder else ""
             logger.warning(f"Bot di-add ke grup '{chat.title}' ({chat.id}) oleh user: {adder_id}")
 
-            # Jika yang memasukkan bot BUKAN Admin (ADMIN_TELEGRAM_ID)
             if adder_id != ADMIN_TELEGRAM_ID:
                 try:
                     await chat.send_message(
@@ -85,8 +102,7 @@ async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT
                         parse_mode="Markdown"
                     )
                     await asyncio.sleep(2)
-                    await chat.leave()  # Keluar otomatis dari grup tidak dikenal!
-                    logger.info(f"Bot sukses keluar otomatis dari grup tidak dikenal: {chat.title}")
+                    await chat.leave()
                     return
                 except Exception as e:
                     logger.error(f"Error auto leaving group: {e}")
@@ -150,7 +166,7 @@ async def verify_captcha_callback(update: Update, context: ContextTypes.DEFAULT_
             logger.error(f"Error captcha verification: {e}")
             await query.answer("❌ Gagal melakukan verifikasi.", show_alert=True)
 
-# --- 2. ANTI-LINK & ANTI-FLOOD (Hanya di Grup - Group 1) ---
+# --- 2. ANTI-LINK, ANTI-FLOOD, & PEMERIKSAAN USERNAME WAJIB ---
 async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         if not update.message or not update.message.chat or update.message.chat.type not in ["group", "supergroup"]:
@@ -161,6 +177,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chat = update.effective_chat
         user = update.effective_user
         text = update.message.text or update.message.caption or ""
+        now = time.time()
 
         is_admin = False
         try:
@@ -170,6 +187,39 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.warning(f"Gagal mengecek status admin user {user.id}: {e}")
 
         if not is_admin:
+            # A. PEMERIKSAAN USERNAME WAJIB (Auto-Kick jika 3x chat / 3 hari tanpa username)
+            if not user.username:
+                tracker = no_username_tracker.get(user.id, {"count": 0, "first_warn_time": now})
+                tracker["count"] += 1
+                no_username_tracker[user.id] = tracker
+
+                time_passed = now - tracker["first_warn_time"]
+
+                # Auto-Kick jika sudah 3 kali chat ATAU sudah lewat 3 hari tanpa username
+                if tracker["count"] >= 3 or time_passed >= THREE_DAYS_SECONDS:
+                    try:
+                        await chat.ban_member(user.id)
+                        await chat.send_message(
+                            f"👢 Anggota *{user.first_name}* telah dikeluarkan otomatis (*Auto-Kick*) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
+                            parse_mode="Markdown"
+                        )
+                        no_username_tracker.pop(user.id, None)
+                        return
+                    except Exception as e:
+                        logger.error(f"Gagal auto-kick no username user {user.id}: {e}")
+                else:
+                    try:
+                        warn_msg = await update.message.reply_text(
+                            f"⚠️ *Peringatan Username ({tracker['count']}/3)*:\n"
+                            f"Halo *{user.first_name}*, Anda belum memasang **Username Telegram** (@username).\n"
+                            "Mohon segera pasang username di Pengaturan Telegram Anda. "
+                            "Jika dalam 3 kali chat / 3 hari tidak memasang username, Anda akan dikeluarkan dari grup otomatis. 🌸",
+                            parse_mode="Markdown"
+                        )
+                    except Exception as e:
+                        logger.warning(f"Gagal mengirim warning username: {e}")
+
+            # B. FITUR ANTI-LINK
             lower_text = text.lower()
             if "http://" in lower_text or "https://" in lower_text or "www." in lower_text or "t.me/" in lower_text:
                 try:
@@ -184,7 +234,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 except Exception as e:
                     logger.warning(f"Gagal menghapus link: {e}")
 
-            now = time.time()
+            # C. FITUR ANTI-FLOOD
             timestamps = user_message_timestamps.get(user.id, [])
             timestamps = [t for t in timestamps if now - t < FLOOD_WINDOW]
             timestamps.append(now)
@@ -298,7 +348,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") - Group 2 ---
+# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -311,9 +361,10 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bot_username = context.bot.username
 
     should_respond = False
+    is_user_admin = (user_id == ADMIN_TELEGRAM_ID)
 
     if chat_type == "private":
-        if user_id == ADMIN_TELEGRAM_ID:
+        if is_user_admin:
             should_respond = True
         else:
             await update.message.reply_text("Maaf Kak, Nika saat ini hanya aktif melayani di dalam grup ya! 😊")
@@ -327,7 +378,9 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if should_respond:
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-            reply_text = call_gemini_rest_api(text)
+
+            # Panggil Gemini REST API dengan status admin (is_admin) untuk memberikan privilege jawaban panjang & lengkap
+            reply_text = call_gemini_rest_api(text, is_admin=is_user_admin)
             await update.message.reply_text(reply_text)
         except Exception as e:
             logger.error(f"Error Internal Answer Message: {e}")
@@ -354,7 +407,7 @@ def main():
     application.add_handler(CommandHandler("mute", mute_command))
     application.add_handler(CommandHandler("unmute", unmute_command))
 
-    # Keamanan Pesan (Anti-Link & Anti-Flood) -> Group 1
+    # Keamanan Pesan (Anti-Link, Anti-Flood, & Wajib Username) -> Group 1
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check), group=1)
 
     # Asisten AI Nika -> Group 2
@@ -362,7 +415,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Auto-Leave Unauthorized Group Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Admin Exception & Username Enforcement) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
