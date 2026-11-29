@@ -20,7 +20,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
 # 🌸 KONFIGURASI GEMINI API (HTTP REST Direct - 100% Bebas Protobuf & Kompatibel Semua Versi Python)
-GEMINI_API_KEY = "AQ.Ab8RN6ImIB-CWaVpYamyofOUGtjn24Q1_EK3ObmIJEJ4qkOpOg"  # Ganti dengan API key Gemini Anda yang berawalan AIzaSy...
+GEMINI_API_KEY = "AQ.Ab8RN6KRIPJolSnOG_Xn-pXTcPNZnDW-bCJL4vDUAc79_Lwe5g"  # Ganti dengan API key Gemini Anda yang berawalan AIzaSy...
 
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
