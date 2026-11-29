@@ -16,7 +16,7 @@ from telegram.ext import (
 )
 from playwright.async_api import async_playwright
 
-# Konfigurasi logging
+# Konfigurasi logging (Diatur ke WARNING agar terminal bersih)
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
 logger = logging.getLogger(__name__)
 
@@ -150,9 +150,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         valid, msg = verify_device_id(dev_id)
         if valid:
             await update.message.reply_text(
-                "🤖 *Selamat datang kembali di NikQBot!*\n\n"
-                f"Device ID Anda terdaftar (`{dev_id}`).\n"
-                "Silakan kirimkan NIK (16 digit) untuk mulai mengecek.",
+                "🤖 *Selamat datang kembali di NikQBot — Sistem Pengecekan NIK IOH* 🚀\n\n"
+                f"✅ Device ID Anda terdaftar (`{dev_id}`).\n"
+                f"⏳ Masa Aktif Lisensi: `{msg}`\n\n"
+                "📌 *Panduan Penggunaan:*\n"
+                "• Kirimkan **NIK (16 digit)** langsung ke chat, atau gunakan perintah `/cek <nik>`.\n\n"
+                "📋 *Daftar Perintah:*\n"
+                "• `/cek <nik>` - Mengecek status NIK\n"
+                "• `/myid` - Melihat ID Telegram Anda\n\n"
+                "⚡ *Bot siap digunakan! Silakan kirimkan NIK yang ingin Anda cek:*",
                 parse_mode="Markdown"
             )
             return
@@ -164,9 +170,17 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             save_user_devices(telegram_to_device, device_to_telegram)
 
     await update.message.reply_text(
-        "🤖 *Selamat datang di NikQBot!*\n\n"
-        "Bot ini khusus untuk member terdaftar.\n"
-        "Silakan kirimkan **Device ID** Anda untuk verifikasi akses:",
+        "🤖 *Selamat datang di NikQBot* 🚀\n\n"
+        "Bot eksklusif untuk mengecek status registrasi NIK di IOH secara instan dan akurat.\n\n"
+        "📌 *Panduan Penggunaan:*\n"
+        "1️⃣ *Verifikasi Akses*: Kirimkan **Device ID** Anda untuk mengaktifkan akses (1-Device-1-Telegram).\n"
+        "2️⃣ *Pengecekan NIK*: Setelah terverifikasi, kirimkan **NIK (16 digit)** langsung ke chat.\n\n"
+        "📋 *Daftar Perintah:*\n"
+        "• `/start` - Menampilkan menu utama / intro\n"
+        "• `/cek <nik>` - Mengecek status NIK\n"
+        "• `/myid` - Melihat ID Telegram Anda\n\n"
+        "⚡ *Fitur*: Cek kilat 2-3 detik, sistem *cache* instan, aman, dan anti-sharing.\n\n"
+        "👇 *Silakan kirimkan Device ID Anda untuk mulai:*",
         parse_mode="Markdown"
     )
 
@@ -401,7 +415,7 @@ def main():
             application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
             application.add_error_handler(error_handler)
 
-            print("🤖 Bot Telegram (Python Version Compatible) sedang berjalan...")
+            print("🤖 Bot Telegram (With Professional Intro /start) sedang berjalan...")
             application.run_polling(drop_pending_updates=True)
         except Exception as e:
             logger.error(f"Koneksi terputus: {e}. Mencoba menghubungkan kembali dalam 5 detik...")
