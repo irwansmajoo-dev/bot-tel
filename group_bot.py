@@ -2,45 +2,61 @@ import logging
 import os
 import time
 import asyncio
+import requests
 from telegram import Update, ChatMember, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import (
     Application,
-    MessageHandler,
     CommandHandler,
+    MessageHandler,
     CallbackQueryHandler,
     filters,
     ContextTypes,
 )
-import google.generativeai as genai
 
-# Konfigurasi logging
-logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
+# Konfigurasi logging (Disamakan dengan bot.py: level WARNING agar terminal bersih dari HTTP request)
+logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
 logger = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
-# 🌸 KONFIGURASI GEMINI AI (Kompatibel Python 3.8+)
-GEMINI_API_KEY = "AQ.Ab8RN6LBaKYl4iCqovunsbXu0QSfEhyDAoGOZp9p4dozcUsWjw"  # Ganti dengan API key Gemini Anda yang berawalan AIzaSy...
+# 🌸 KONFIGURASI GEMINI API (HTTP REST Direct - 100% Bebas Protobuf & Kompatibel Semua Versi Python)
+GEMINI_API_KEY = "AQ.Ab8RN6ImIB-CWaVpYamyofOUGtjn24Q1_EK3ObmIJEJ4qkOpOg"  # Ganti dengan API key Gemini Anda yang berawalan AIzaSy...
 
-if GEMINI_API_KEY and GEMINI_API_KEY != "YOUR_GEMINI_API_KEY_HERE":
+female_system_instruction = (
+    "Kamu adalah asisten virtual wanita bernama Nika. "
+    "Sifatmu ramah, ceria, hangat, suka membantu, dan asik diajak ngobrol. "
+    "Gunakan bahasa Indonesia yang santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
+    "Sering-seringlah menggunakan emoji yang manis seperti ✨, 😊, 🌸, atau 😉. "
+    "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
+    "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
+    "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya. Jika ada yang menanyakan topik tersebut, tolak dengan sangat sopan dan alihkan pembicaraan dengan senyuman manis."
+)
+
+def call_gemini_rest_api(prompt: str) -> str:
+    if not GEMINI_API_KEY or GEMINI_API_KEY == "MASUKKAN_API_KEY_GEMINI_ANDA_DI_SINI":
+        return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum siap. ✨"
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
+    headers = {"Content-Type": "application/json"}
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "systemInstruction": {"parts": [{"text": female_system_instruction}]},
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 100
+        }
+    }
     try:
-        genai.configure(api_key=GEMINI_API_KEY)
-        female_system_instruction = (
-            "Kamu adalah asisten virtual wanita bernama Nika yang bertugas di dalam grup Telegram. "
-            "Sifatmu ramah, ceria, hangat, suka membantu, dan asik diajak ngobrol. "
-            "Gunakan bahasa Indonesia yang santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
-            "Sering-seringlah menggunakan emoji yang manis seperti ✨, 😊, 🌸, atau 😉. "
-            "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
-            "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
-            "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA (Suku, Agama, Ras, Antargolongan), pornografi, seksualitas, politik praktis, kekerasan, ujaran kebencian, atau hal sensitif/ilegal lainnya. Jika ada yang menanyakan topik tersebut, tolak dengan sangat sopan dan alihkan pembicaraan dengan senyuman manis."
-        )
-        ai_model = genai.GenerativeModel(
-            model_name="gemini-3.5-flash-lite",
-            system_instruction=female_system_instruction
-        )
+        resp = requests.post(url, headers=headers, json=payload, timeout=10)
+        data = resp.json()
+        if "candidates" in data and len(data["candidates"]) > 0:
+            return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        elif "error" in data:
+            logger.error(f"Gemini REST API Error: {data['error'].get('message', 'Unknown')}")
     except Exception as e:
-        logger.error(f"Gagal inisialisasi Google GenAI: {e}")
-        ai_model = None
-else:
-    ai_model = None
+        logger.error(f"Error HTTP request ke Gemini API: {e}")
+
+    return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! ✨"
 
 # Penyimpanan sementara untuk Anti-Flood
 user_message_timestamps = {}
@@ -238,7 +254,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON HANYA DI GRUP KETIKA DISEBUT "NIKA" (ABAIKAN DM) ---
+# --- 4. MERESPON DI DM DAN DI GRUP KETIKA DISEBUT "NIKA" ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -246,33 +262,25 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     chat_type = update.message.chat.type
-
-    # TOLAK / ABAIKAN SEMUA PESAN DI CHAT PRIBADI (DM)
-    if chat_type == "private":
-        return
-
     text = update.message.text.strip()
     bot_username = context.bot.username
 
-    # Di grup, HANYA merespon jika menyebut "nika", di-tag, atau direply
-    is_mentioned = bot_username and f"@{bot_username.lower()}" in text.lower()
-    is_replied = update.message.reply_to_message and update.message.reply_to_message.from_user.id == context.bot.id
-    is_called_nika = "nika" in text.lower()
-    should_respond = is_mentioned or is_replied or is_called_nika
+    # Jika di chat pribadi (DM), selalu respon! Di grup, respon jika menyebut "nika", di-tag, atau direply
+    if chat_type == "private":
+        should_respond = True
+    else:
+        is_mentioned = bot_username and f"@{bot_username.lower()}" in text.lower()
+        is_replied = update.message.reply_to_message and update.message.reply_to_message.from_user.id == context.bot.id
+        is_called_nika = "nika" in text.lower()
+        should_respond = is_mentioned or is_replied or is_called_nika
 
     if should_respond:
-        if not ai_model:
-            return
-
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-
-            response = ai_model.generate_content(text)
-            message_content = response.text if response and hasattr(response, 'text') else ""
-            reply_text = message_content.strip() if message_content else "Hmm, apa ya? 😊"
+            reply_text = call_gemini_rest_api(text)
             await update.message.reply_text(reply_text)
         except Exception as e:
-            logger.error(f"Error Internal Google Gemini AI: {e}")
+            logger.error(f"Error Internal Answer Message: {e}")
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     logger.error(f"Global Error Handler: {context.error}")
@@ -296,11 +304,11 @@ def main():
     # Keamanan Pesan (Anti-Link & Anti-Flood di Grup)
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check))
 
-    # Asisten AI Nika (Eksklusif Hanya di Grup saat dipanggil "Nika")
+    # Asisten AI Nika (Bisa di DM untuk tes, dan di Grup saat dipanggil "Nika")
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Python 3.8 Compatible) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Quiet Terminal & DM Enabled) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
