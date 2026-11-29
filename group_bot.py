@@ -18,7 +18,7 @@ logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-# 👑 TELEGRAM USER ID ADMIN (Hanya ID ini yang boleh testing DM dengan Nika)
+# 👑 TELEGRAM USER ID ADMIN (Hanya ID ini yang berhak memasukkan bot ke grup & testing DM)
 ADMIN_TELEGRAM_ID = "8626840335"
 
 # 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE
@@ -65,6 +65,31 @@ def call_gemini_rest_api(prompt: str) -> str:
 user_message_timestamps = {}
 FLOOD_LIMIT = 5
 FLOOD_WINDOW = 3
+
+# --- 0. PROTEKSI OTOMATIS: AUTO-LEAVE JIKA DI-ADD KE GRUP TIDAK DIKENAL ---
+async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat = update.effective_chat
+    for member in update.message.new_chat_members:
+        if member.id == context.bot.id:
+            adder = update.message.from_user
+            adder_id = str(adder.id) if adder else ""
+            logger.warning(f"Bot di-add ke grup '{chat.title}' ({chat.id}) oleh user: {adder_id}")
+
+            # Jika yang memasukkan bot BUKAN Admin (ADMIN_TELEGRAM_ID)
+            if adder_id != ADMIN_TELEGRAM_ID:
+                try:
+                    await chat.send_message(
+                        "⚠️ *Akses Ditolak*\n\n"
+                        "Maaf, bot ini adalah bot privat eksklusif dan tidak diizinkan berada di grup ini.\n"
+                        "Bot akan keluar dari grup secara otomatis.",
+                        parse_mode="Markdown"
+                    )
+                    await asyncio.sleep(2)
+                    await chat.leave()  # Keluar otomatis dari grup tidak dikenal!
+                    logger.info(f"Bot sukses keluar otomatis dari grup tidak dikenal: {chat.title}")
+                    return
+                except Exception as e:
+                    logger.error(f"Error auto leaving group: {e}")
 
 # --- 1. WELCOME CAPTCHA (ANTI-BOT SPAM) ---
 async def welcome_new_members(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -285,8 +310,6 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     bot_username = context.bot.username
 
-    logger.warning(f"📩 [MESSAGE RECEIVED] ChatType: {chat_type} | UserID: {user_id} | Text: '{text}'")
-
     should_respond = False
 
     if chat_type == "private":
@@ -319,8 +342,11 @@ def main():
 
     group_filter = filters.ChatType.GROUP | filters.ChatType.SUPERGROUP
 
+    # Proteksi Auto-Leave jika di-add orang asing
+    application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, check_bot_added_to_group), group=0)
+
     # Keamanan & Captcha
-    application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, welcome_new_members))
+    application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, welcome_new_members), group=0)
     application.add_handler(CallbackQueryHandler(verify_captcha_callback, pattern="^verify_"))
 
     # Moderasi Admin
@@ -328,15 +354,15 @@ def main():
     application.add_handler(CommandHandler("mute", mute_command))
     application.add_handler(CommandHandler("unmute", unmute_command))
 
-    # Keamanan Pesan (Anti-Link & Anti-Flood) -> Handler Group 1
+    # Keamanan Pesan (Anti-Link & Anti-Flood) -> Group 1
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check), group=1)
 
-    # Asisten AI Nika -> Handler Group 2 (Dipisah agar tidak terblokir oleh Group 1)
+    # Asisten AI Nika -> Group 2
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages), group=2)
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Multi-Group Handler Isolation) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Auto-Leave Unauthorized Group Enabled) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
