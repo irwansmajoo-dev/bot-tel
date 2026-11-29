@@ -20,10 +20,10 @@ from playwright.async_api import async_playwright
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
 logger = logging.getLogger(__name__)
 
-# Konfigurasi Default & Concurrency Limit
+# Konfigurasi Default & Concurrency Limit (Mendukung multi-user massal secara paralel)
 DEFAULT_PHONE = "085883614276"
 DEFAULT_ICCID = "0598"
-MAX_CONCURRENT_CHECKS = 10
+MAX_CONCURRENT_CHECKS = 20
 check_semaphore = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
 
 # 🔗 URL WEB APP GOOGLE APPS SCRIPT ANDA
@@ -150,7 +150,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         valid, msg = verify_device_id(dev_id)
         if valid:
             await update.message.reply_text(
-                "🤖 *Selamat datang kembali di NikQBot — Sistem Pengecekan NIK IOH* 🚀\n\n"
+                "🤖 *Selamat datang kembali di NikQBot* 🚀\n\n"
                 f"✅ Device ID Anda terdaftar (`{dev_id}`).\n"
                 f"⏳ Masa Aktif Lisensi: `{msg}`\n\n"
                 "📌 *Panduan Penggunaan:*\n"
@@ -158,7 +158,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "📋 *Daftar Perintah:*\n"
                 "• `/cek <nik>` - Mengecek status NIK\n"
                 "• `/myid` - Melihat ID Telegram Anda\n\n"
-                "⚡ *Bot siap digunakan! Silakan kirimkan NIK yang ingin Anda cek:*",
+                "⚡ *Bot siap digunakan!*",
                 parse_mode="Markdown"
             )
             return
@@ -171,7 +171,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(
         "🤖 *Selamat datang di NikQBot* 🚀\n\n"
-        "Bot eksklusif untuk mengecek status registrasi NIK di IOH secara instan dan akurat.\n\n"
+        "Bot eksklusif untuk mengecek status registrasi NIK di IOH.\n\n"
         "📌 *Panduan Penggunaan:*\n"
         "1️⃣ *Verifikasi Akses*: Kirimkan **Device ID** Anda untuk mengaktifkan akses (1-Device-1-Telegram).\n"
         "2️⃣ *Pengecekan NIK*: Setelah terverifikasi, kirimkan **NIK (16 digit)** langsung ke chat.\n\n"
@@ -179,7 +179,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• `/start` - Menampilkan menu utama / intro\n"
         "• `/cek <nik>` - Mengecek status NIK\n"
         "• `/myid` - Melihat ID Telegram Anda\n\n"
-        "⚡ *Fitur*: Cek kilat 2-3 detik, sistem *cache* instan, aman, dan anti-sharing.\n\n"
+        "⚡ *Fitur*: Cek cepat, aman, dan anti-sharing.\n\n"
         "👇 *Silakan kirimkan Device ID Anda untuk mulai:*",
         parse_mode="Markdown"
     )
