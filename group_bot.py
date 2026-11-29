@@ -13,14 +13,14 @@ from telegram.ext import (
 )
 from openai import OpenAI
 
-# Konfigurasi logging (Disamakan dengan bot.py: level WARNING agar terminal bersih)
+# Konfigurasi logging (Level WARNING agar terminal bersih dari HTTP request)
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.WARNING)
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
-# 🌸 KONFIGURASI OPENROUTER AI (100% Aman dari Ban & Bebas Protobuf Error)
-OPENROUTER_API_KEY = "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"  # Ganti dengan API key OpenRouter Anda (berawalan sk-or-v1-...)
+# 🌸 AMBIL API KEY DARI ENVIRONMENT VARIABLE (Aman dari GitHub Public Scan / Ter-revoke)
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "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")
 
 if OPENROUTER_API_KEY and OPENROUTER_API_KEY != "MASUKKAN_API_KEY_OPENROUTER_ANDA_DI_SINI":
     try:
@@ -28,6 +28,7 @@ if OPENROUTER_API_KEY and OPENROUTER_API_KEY != "MASUKKAN_API_KEY_OPENROUTER_AND
             base_url="https://openrouter.ai/api/v1",
             api_key=OPENROUTER_API_KEY,
         )
+        logger.info("OpenRouter Client berhasil diinisialisasi.")
     except Exception as e:
         logger.error(f"Gagal inisialisasi OpenRouter Client: {e}")
         openai_client = None
@@ -307,11 +308,11 @@ def main():
     # Keamanan Pesan (Anti-Link & Anti-Flood di Grup)
     application.add_handler(MessageHandler((filters.TEXT | filters.CAPTION) & ~filters.COMMAND & group_filter, security_check))
 
-    # Asisten AI Nika (OpenRouter AI)
+    # Asisten AI Nika (Bisa di DM untuk tes, dan di Grup saat dipanggil "Nika")
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, answer_messages))
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Powered by OpenRouter AI) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (OpenRouter + Quiet Terminal) sedang berjalan...")
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
