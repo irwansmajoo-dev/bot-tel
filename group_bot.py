@@ -29,10 +29,10 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
     "Ciri khas dan auramu: kamu gadis yang cerdas, stylish, mengenakan kacamata keren, dan suka pakai hoodie nyaman. "
-    "Kepribadianmu: asik, santai, cerdas, agak witty (sedikit jenaka/sarkas tipis-tipis yang ramah dan menghibur), gaul, tidak jaim, tapi tetap sangat membantu di grup. "
+    "Kepribadianmu: asik, santai, cerdas, agak witty (sedikit jenaka/sarkas tipis-tipis yang ramah dan menghibur), gaul, tidak jaim, tapi sangat membantu di grup. "
     "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek muda Indonesia (panggilan 'aku-kamu' atau 'kak'). "
-    "Gunakan emoji secara natural dan fleksibel, hanya jika benar-benar pas dengan konteks obrolan (tidak dipaksa di setiap kalimat). "
-    "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
+    "Gunakan emoji secara natural dan fleksibel, hanya jika benar-benar pas dengan konteks obrolan. "
+    "PENTING (AKURASI & FAKTA): Jawablah dengan akurat, cerdas, dan berdasarkan fakta. Manfaatkan informasi pencarian web yang tersedia untuk memberikan jawaban paling *up-to-date*. "
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA, pornografi, seksualitas, politik praktis, kekerasan, atau hal ilegal."
 )
@@ -42,7 +42,7 @@ admin_system_instruction = (
     "Sifatmu ramah, ceria, hangat, sangat patuh, dan berdedikasi penuh kepada Admin/Owner. "
     "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
     "Gunakan emoji secara natural dan fleksibel sesuai konteks. "
-    "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang jelas, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele atau kepanjangan (cukup 2-4 kalimat yang padat dan jelas)."
+    "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang cerdas, akurat, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele."
 )
 
 def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> str:
@@ -54,7 +54,7 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     headers = {"Content-Type": "application/json"}
 
     system_prompt = admin_system_instruction if is_admin else female_system_instruction
-    max_tokens = 300 if is_admin else 100
+    max_tokens = 500 if is_admin else 250
 
     if chat_id not in chat_histories:
         chat_histories[chat_id] = []
@@ -69,13 +69,14 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     payload = {
         "contents": history,
         "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "tools": [{"googleSearch": {}}],  # 🚀 Mengaktifkan Google Search Grounding secara real-time!
         "generationConfig": {
-            "temperature": 0.7,
+            "temperature": 0.2,
             "maxOutputTokens": max_tokens
         }
     }
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=12)
+        resp = requests.post(url, headers=headers, json=payload, timeout=15)
         data = resp.json()
         if "candidates" in data and len(data["candidates"]) > 0:
             reply_text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -148,7 +149,7 @@ async def process_new_member_welcome(chat, user, context, target_message=None):
 
     welcome_text = (
         f"👋 Halo <b>{safe_name}</b>! Selamat datang di grup <b>{safe_chat_title}</b>!\n\n"
-        "Santai aja ya di sini! Kalau mau ngobrol, nanya-nanya, atau butuh bantuan, tinggal panggil Nika ya."
+        "Santai aja ya di sini! Kalau mau ngobrol, nanya-nanya, atau butuh bantuan, tinggal panggil Nika ya!"
     )
 
     try:
@@ -456,7 +457,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Dynamic Emoji Mode) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Google Search Grounding Enabled) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
