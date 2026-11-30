@@ -31,7 +31,7 @@ female_system_instruction = (
     "Ciri khas dan auramu: kamu gadis yang cerdas, stylish, mengenakan kacamata keren, dan suka pakai hoodie nyaman. "
     "Kepribadianmu: asik, santai, cerdas, agak witty (sedikit jenaka/sarkas tipis-tipis yang ramah dan menghibur), gaul, tidak jaim, tapi tetap sangat membantu di grup. "
     "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek muda Indonesia (panggilan 'aku-kamu' atau 'kak'). "
-    "Sering-seringlah menggunakan emoji yang ekspresif seperti 🤓, ✨, 😎, ☕, atau 😉. "
+    "Gunakan emoji secara natural dan fleksibel, hanya jika benar-benar pas dengan konteks obrolan (tidak dipaksa di setiap kalimat). "
     "PENTING: Jawablah dengan singkat, padat, dan langsung pada intinya (maksimal 1-2 kalimat saja, jangan terlalu panjang lebar). "
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA, pornografi, seksualitas, politik praktis, kekerasan, atau hal ilegal."
@@ -41,7 +41,7 @@ admin_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika yang cerdas, berkacamata, dan stylish ber-hoodie. "
     "Sifatmu ramah, ceria, hangat, sangat patuh, dan berdedikasi penuh kepada Admin/Owner. "
     "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
-    "Sering-seringlah menggunakan emoji 🤓, ✨, 😎. "
+    "Gunakan emoji secara natural dan fleksibel sesuai konteks. "
     "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang jelas, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele atau kepanjangan (cukup 2-4 kalimat yang padat dan jelas)."
 )
 
@@ -54,7 +54,7 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     headers = {"Content-Type": "application/json"}
 
     system_prompt = admin_system_instruction if is_admin else female_system_instruction
-    max_tokens = 300 if is_admin else 100  # Disesuaikan agar admin tetap informatif tapi tidak bertele-tele / kepanjangan
+    max_tokens = 300 if is_admin else 100
 
     if chat_id not in chat_histories:
         chat_histories[chat_id] = []
@@ -86,7 +86,7 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     except Exception as e:
         logger.error(f"Error HTTP request ke Gemini API: {e}")
 
-    return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya! 🤓"
+    return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya!"
 
 chat_histories = {}
 MAX_HISTORY_TURNS = 10
@@ -147,8 +147,8 @@ async def process_new_member_welcome(chat, user, context, target_message=None):
     safe_chat_title = html.escape(chat.title or "Grup Ini")
 
     welcome_text = (
-        f"👋 Halo <b>{safe_name}</b>! Selamat datang di grup <b>{safe_chat_title}</b>! 🤓\n\n"
-        "Santai aja ya di sini! Kalau mau ngobrol, nanya-nanya, atau butuh bantuan, tinggal panggil Nika ya! ✨"
+        f"👋 Halo <b>{safe_name}</b>! Selamat datang di grup <b>{safe_chat_title}</b>!\n\n"
+        "Santai aja ya di sini! Kalau mau ngobrol, nanya-nanya, atau butuh bantuan, tinggal panggil Nika ya."
     )
 
     try:
@@ -223,7 +223,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                             f"⚠️ <b>Peringatan Username ({tracker['count']}/3)</b>:\n"
                             f"Halo <b>{html.escape(user.first_name)}</b>, kamu belum pasang <b>Username Telegram</b> (@username) nih.\n"
                             "Mohon segera diatur di Pengaturan Telegram ya. "
-                            "Kalau 3 kali chat / 3 hari tetep gak dipasang, terpaksaku kick ya! 🤓",
+                            "Kalau 3 kali chat / 3 hari tetep gak dipasang, terpaksaku kick ya!",
                             parse_mode="HTML"
                         )
                     except Exception as e:
@@ -261,7 +261,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     )
                     flood_msg = await chat.send_message(
                         f"🛑 @{html.escape(user.username or user.first_name)} spam pesannya cepet banget!\n"
-                        "Aku mute dulu ya selama 5 menit. ☕",
+                        "Aku mute dulu ya selama 5 menit.",
                         parse_mode="HTML"
                     )
                     await asyncio.sleep(8)
@@ -383,7 +383,6 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 can_send_video_notes=True,
                 can_send_voice_notes=True,
                 can_send_polls=True,
-                can_send_other_messages=True,
                 can_add_web_page_previews=True
             )
         )
@@ -457,7 +456,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Admin Prompt Balanced) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Dynamic Emoji Mode) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
