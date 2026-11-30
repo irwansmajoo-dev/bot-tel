@@ -50,7 +50,7 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
         logger.warning("GEMINI_API_KEY belum diset di environment variable!")
         return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum diset di VPS. ✨"
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={GEMINI_API_KEY}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     headers = {"Content-Type": "application/json"}
 
     system_prompt = admin_system_instruction if is_admin else female_system_instruction
@@ -83,7 +83,10 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
             history.append({"role": "model", "parts": [{"text": reply_text}]})
             return reply_text
         elif "error" in data:
-            logger.error(f"Gemini REST API Error: {data['error'].get('message', 'Unknown')}")
+            err_msg = data['error'].get('message', 'Unknown')
+            logger.error(f"Gemini REST API Error: {err_msg}")
+            if "quota" in err_msg.lower() or "exceeded" in err_msg.lower() or "rate limit" in err_msg.lower():
+                return "Duh, otakku agak ngebul nih kebanyakan mikir hari ini, istirahat sebentar ya kak! ☕✨"
     except Exception as e:
         logger.error(f"Error HTTP request ke Gemini API: {e}")
 
@@ -441,7 +444,7 @@ def main():
 
     # Sambutan untuk Member Baru (Group 0)
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, welcome_new_members), group=0)
-    application.add_handler(ChatMemberHandler(welcome_chat_member_updated, ChatMemberHandler.CHAT_MEMBER), group=0)
+    application.add_handler(ChatMemberHandler(welcome_chat_member_updated, ChatMember_Handler := ChatMemberHandler.CHAT_MEMBER), group=0)
 
     # Moderasi Admin
     application.add_handler(CommandHandler("nousername", no_username_list_command))
@@ -457,7 +460,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Google Search Grounding Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Natural Quota Handling) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
