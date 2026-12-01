@@ -73,6 +73,7 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
 
     history = chat_histories[chat_id]
 
+    # Siapkan payload dengan menyertakan riwayat sebelumnya + pesan user saat ini
     payload = {
         "contents": history + [{"role": "user", "parts": [{"text": prompt}]}],
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -82,6 +83,7 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
         }
     }
 
+    # Aktifkan Google Search Grounding HANYA jika prompt mengandung kata kunci search
     if needs_search(prompt):
         payload["tools"] = [{"googleSearch": {}}]
 
@@ -102,9 +104,11 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
                 logger.warning(f"Gemini finishReason warning: {finish_reason}")
 
             if reply_text:
+                # Simpan ke riwayat HANYA jika request berhasil dan balasan tidak kosong
                 history.append({"role": "user", "parts": [{"text": prompt}]})
                 history.append({"role": "model", "parts": [{"text": reply_text}]})
 
+                # Sliding window riwayat (MAX_HISTORY_TURNS = 4)
                 if len(history) > MAX_HISTORY_TURNS * 2:
                     chat_histories[chat_id] = history[-MAX_HISTORY_TURNS * 2:]
                 else:
@@ -126,10 +130,10 @@ MAX_HISTORY_TURNS = 4
 
 user_message_timestamps = {}
 last_ai_call = {}  # {user_id: timestamp}
-USER_COOLDOWN = 8  # detik
+USER_COOLDOWN = 8
 
 no_username_tracker = {}
-welcomed_cache = {}  # {(chat_id, user_id): timestamp}
+welcomed_cache = {}
 WELCOME_COOLDOWN = 30
 
 FLOOD_LIMIT = 5
@@ -420,6 +424,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 can_send_videos=True,
                 can_send_video_notes=True,
                 can_send_voice_notes=True,
+                can_send_polls=True,
                 can_add_web_page_previews=True
             )
         )
@@ -428,7 +433,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (DENGAN ASYNCIO.TO_THREAD & COOLDOWN) ---
+# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -468,8 +473,9 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
 
-            # Jalankan API lewat asyncio.to_thread supaya bot tidak macet/freezing
-            reply_text = await asyncio.to_thread(call_gemini_rest_api, chat_id, text, is_admin=is_user_admin)
+            # Jalankan API lewat run_in_executor agar kompatibel dengan Python 3.8
+            loop = asyncio.get_running_loop()
+            reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, text, is_admin=is_user_admin)
             await update.message.reply_text(reply_text)
         except Exception as e:
             logger.error(f"Error Internal Answer Message: {e}")
@@ -503,7 +509,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Optimized Quota & Non-Blocking) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Python 3.8 Compatible with run_in_executor) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
