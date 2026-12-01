@@ -401,10 +401,37 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text(
             "⚠️ Terjadi gangguan internal pada bot. Silakan coba beberapa saat lagi.")
 
+async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat = update.effective_chat
+    if not update.message or not update.message.new_chat_members:
+        return
+    for member in update.message.new_chat_members:
+        if member.id == context.bot.id:
+            adder = update.message.from_user
+            adder_id = str(adder.id) if adder else ""
+            logger.warning(f"Bot di-add ke grup '{chat.title}' ({chat.id}) oleh user: {adder_id}")
+
+            if adder_id != ADMIN_TELEGRAM_ID:
+                try:
+                    await chat.send_message(
+                        "⚠️ <b>Akses Ditolak</b>\n\n"
+                        "Maaf, bot ini adalah bot privat eksklusif dan tidak diizinkan berada di grup ini.\n"
+                        "Bot akan keluar dari grup secara otomatis.",
+                        parse_mode="HTML"
+                    )
+                    await asyncio.sleep(2)
+                    await chat.leave()
+                    return
+                except Exception as e:
+                    logger.error(f"Error auto leaving group: {e}")
+
 def main():
     TOKEN = "9105646262:AAFuc9L_R0HDQsMAoi3bs-um9_tqO_YYm0I"
 
     application = Application.builder().token(TOKEN).build()
+
+    group_filter = filters.ChatType.GROUP | filters.ChatType.SUPERGROUP
+    application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, check_bot_added_to_group), group=-1)
 
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("cek", check_command))
@@ -414,7 +441,7 @@ def main():
     application.add_error_handler(error_handler)
 
     print("🤖 Bot Telegram (Clean & Stable) sedang berjalan...")
-    application.run_polling(drop_pending_updates=True)
+    application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
     main()
