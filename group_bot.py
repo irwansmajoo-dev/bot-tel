@@ -2,6 +2,7 @@ import logging
 import os
 import time
 import asyncio
+import re
 import html
 import requests
 from telegram import Update, ChatMember, ChatPermissions
@@ -19,9 +20,9 @@ logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-# 👑 TELEGRAM USER ID ADMIN & TOKEN DARI ENVIRONMENT VARIABLE
+# 👑 TELEGRAM USER ID ADMIN & TOKEN DARI ENVIRONMENT VARIABLE (Wajib via os.environ)
 ADMIN_TELEGRAM_ID = os.environ.get("ADMIN_TELEGRAM_ID", "8626840335")
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9289008708:AAHTa8sAmCho90-kMi05udMB4ckzoXmUGic")
+TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 
 # 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -45,6 +46,17 @@ admin_system_instruction = (
     "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang cerdas, akurat, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele."
 )
 
+# Kata kunci untuk memicu Google Search Grounding HANYA saat dibutuhkan
+SEARCH_HINTS = [
+    "berita", "hari ini", "terbaru", "harga", "cuaca",
+    "skor", "jadwal", "kurs", "siapa presiden", "terkini",
+    "tanggal", "tahun", "kejadian", "lomba", "hasil"
+]
+
+def needs_search(prompt: str) -> bool:
+    lower = prompt.lower()
+    return any(hint in lower for hint in SEARCH_HINTS)
+
 def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> str:
     if not GEMINI_API_KEY:
         logger.warning("GEMINI_API_KEY belum diset di environment variable!")
@@ -54,34 +66,51 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     headers = {"Content-Type": "application/json"}
 
     system_prompt = admin_system_instruction if is_admin else female_system_instruction
-    max_tokens = 500 if is_admin else 250
+    max_tokens = 1024 if is_admin else 600
 
     if chat_id not in chat_histories:
         chat_histories[chat_id] = []
 
     history = chat_histories[chat_id]
-    history.append({"role": "user", "parts": [{"text": prompt}]})
-
-    if len(history) > MAX_HISTORY_TURNS * 2:
-        history = history[-MAX_HISTORY_TURNS * 2:]
-        chat_histories[chat_id] = history
 
     payload = {
-        "contents": history,
+        "contents": history + [{"role": "user", "parts": [{"text": prompt}]}],
         "systemInstruction": {"parts": [{"text": system_prompt}]},
-        "tools": [{"googleSearch": {}}],  # 🚀 Mengaktifkan Google Search Grounding secara real-time!
         "generationConfig": {
             "temperature": 0.2,
             "maxOutputTokens": max_tokens
         }
     }
+
+    if needs_search(prompt):
+        payload["tools"] = [{"googleSearch": {}}]
+
     try:
         resp = requests.post(url, headers=headers, json=payload, timeout=15)
+
+        if resp.status_code == 429:
+            return "Duh, otakku agak ngebul nih kebanyakan mikir hari ini, istirahat sebentar ya kak! ☕✨"
+
         data = resp.json()
         if "candidates" in data and len(data["candidates"]) > 0:
-            reply_text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-            history.append({"role": "model", "parts": [{"text": reply_text}]})
-            return reply_text
+            candidate = data["candidates"][0]
+            content_parts = candidate.get("content", {}).get("parts", [])
+            reply_text = "".join(p.get("text", "") for p in content_parts).strip()
+
+            finish_reason = candidate.get("finishReason")
+            if finish_reason and finish_reason not in ["STOP", "MAX_TOKENS"]:
+                logger.warning(f"Gemini finishReason warning: {finish_reason}")
+
+            if reply_text:
+                history.append({"role": "user", "parts": [{"text": prompt}]})
+                history.append({"role": "model", "parts": [{"text": reply_text}]})
+
+                if len(history) > MAX_HISTORY_TURNS * 2:
+                    chat_histories[chat_id] = history[-MAX_HISTORY_TURNS * 2:]
+                else:
+                    chat_histories[chat_id] = history
+
+                return reply_text
         elif "error" in data:
             err_msg = data['error'].get('message', 'Unknown')
             logger.error(f"Gemini REST API Error: {err_msg}")
@@ -93,9 +122,12 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     return "Duh, maaf ya Kak, Nika lagi agak pusing nih. Coba tanya lagi beberapa saat lagi ya!"
 
 chat_histories = {}
-MAX_HISTORY_TURNS = 10
+MAX_HISTORY_TURNS = 4
 
 user_message_timestamps = {}
+last_ai_call = {}  # {user_id: timestamp}
+USER_COOLDOWN = 8  # detik
+
 no_username_tracker = {}
 welcomed_cache = {}  # {(chat_id, user_id): timestamp}
 WELCOME_COOLDOWN = 30
@@ -103,6 +135,8 @@ WELCOME_COOLDOWN = 30
 FLOOD_LIMIT = 5
 FLOOD_WINDOW = 3
 THREE_DAYS_SECONDS = 3 * 86400
+
+NIKA_REGEX = re.compile(r"\bnika\b", re.IGNORECASE)
 
 # --- 0. PROTEKSI OTOMATIS: AUTO-LEAVE JIKA DI-ADD KE GRUP TIDAK DIKENAL ---
 async def check_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -386,7 +420,6 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 can_send_videos=True,
                 can_send_video_notes=True,
                 can_send_voice_notes=True,
-                can_send_polls=True,
                 can_add_web_page_previews=True
             )
         )
@@ -395,7 +428,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") ---
+# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (DENGAN ASYNCIO.TO_THREAD & COOLDOWN) ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -420,13 +453,23 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         is_mentioned = bot_username and f"@{bot_username.lower()}" in text.lower()
         is_replied = update.message.reply_to_message and update.message.reply_to_message.from_user.id == context.bot.id
-        is_called_nika = "nika" in text.lower()
+        is_called_nika = bool(NIKA_REGEX.search(text))  # Menggunakan regex word boundary \bnika\b
         should_respond = is_mentioned or is_replied or is_called_nika
 
     if should_respond:
+        # Cek Cooldown untuk non-admin (USER_COOLDOWN = 8 detik)
+        if not is_user_admin:
+            now = time.time()
+            last_call = last_ai_call.get(user_id, 0)
+            if now - last_call < USER_COOLDOWN:
+                return  # Abaikan spam request dalam masa cooldown
+            last_ai_call[user_id] = now
+
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
-            reply_text = call_gemini_rest_api(chat_id, text, is_admin=is_user_admin)
+
+            # Jalankan API lewat asyncio.to_thread supaya bot tidak macet/freezing
+            reply_text = await asyncio.to_thread(call_gemini_rest_api, chat_id, text, is_admin=is_user_admin)
             await update.message.reply_text(reply_text)
         except Exception as e:
             logger.error(f"Error Internal Answer Message: {e}")
@@ -444,7 +487,7 @@ def main():
 
     # Sambutan untuk Member Baru (Group 0)
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS & group_filter, welcome_new_members), group=0)
-    application.add_handler(ChatMemberHandler(welcome_chat_member_updated, ChatMember_Handler := ChatMemberHandler.CHAT_MEMBER), group=0)
+    application.add_handler(ChatMemberHandler(welcome_chat_member_updated, ChatMemberHandler.CHAT_MEMBER), group=0)
 
     # Moderasi Admin
     application.add_handler(CommandHandler("nousername", no_username_list_command))
@@ -460,7 +503,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Natural Quota Handling) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Optimized Quota & Non-Blocking) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
