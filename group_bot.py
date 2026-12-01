@@ -24,8 +24,9 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 ADMIN_TELEGRAM_ID = os.environ.get("ADMIN_TELEGRAM_ID", "8626840335")
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 
-# 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE
+# 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE & KONSTANTA MODEL
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
@@ -62,7 +63,7 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
         logger.warning("GEMINI_API_KEY belum diset di environment variable!")
         return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum diset di VPS. ✨"
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
     headers = {"Content-Type": "application/json"}
 
     system_prompt = admin_system_instruction if is_admin else female_system_instruction
@@ -90,6 +91,9 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
 
         if resp.status_code == 429:
             return "Duh, otakku agak ngebul nih kebanyakan mikir hari ini, istirahat sebentar ya kak! ☕✨"
+
+        if resp.status_code != 200:
+            logger.error(f"Gemini REST API Status {resp.status_code}: {resp.text[:300]}")
 
         data = resp.json()
         if "candidates" in data and len(data["candidates"]) > 0:
@@ -131,7 +135,7 @@ last_ai_call = {}  # {user_id: timestamp}
 USER_COOLDOWN = 8
 
 no_username_tracker = {}
-welcomed_cache = {}
+welcomed_cache = {}  # {(chat_id, user_id): timestamp}
 WELCOME_COOLDOWN = 30
 
 FLOOD_LIMIT = 5
@@ -471,17 +475,20 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
 
-            # Jalankan API lewat run_in_executor agar kompatibel dengan Python 3.8
+            # Jalankan API lewat run_in_executor dengan argumen posisional (tanpa keyword arguments)
             loop = asyncio.get_running_loop()
-            reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, text, is_admin=is_user_admin)
+            reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, text, is_user_admin)
 
-            # Pastikan reply_text tidak kosong sebelum dikirim ke Telegram
             if reply_text:
                 await update.message.reply_text(reply_text)
             else:
                 await update.message.reply_text("Hmm, apa ya? 😊")
         except Exception as e:
-            logger.error(f"Error Internal Answer Message: {e}")
+            logger.error("Error pada answer_messages", exc_info=True)
+            try:
+                await update.message.reply_text("Duh, Nika lagi error nih kak. Coba lagi ya! 😅")
+            except Exception as reply_err:
+                logger.error(f"Gagal mengirim pesan fallback: {reply_err}")
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     logger.error(f"Global Error Handler: {context.error}")
@@ -512,7 +519,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Safe Empty Text Check) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Positional Executor & Model Fallback Fixed) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
