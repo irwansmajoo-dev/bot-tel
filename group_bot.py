@@ -35,7 +35,7 @@ female_system_instruction = (
     "Kepribadianmu: asik, santai, cerdas, agak witty (sedikit jenaka/sarkas tipis-tipis yang ramah dan menghibur), gaul, tidak jaim, tapi sangat membantu di grup. "
     "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek muda Indonesia (panggilan 'aku-kamu' atau 'kak'). "
     "Gunakan emoji secara natural dan fleksibel, hanya jika benar-benar pas dengan konteks obrolan. "
-    "PENTING (AKURASI & FAKTA): Jawablah dengan akurat, cerdas, dan berdasarkan fakta. Manfaatkan informasi tanggal dan waktu real-time yang diberikan sistem. "
+    "PENTING (DILARANG PANJANG LEBAR): Jawablah selalu dengan SANGAT SINGKAT, PADAT, dan LANGSUNG KE INTI (maksimal 1 sampai 2 kalimat pendek saja). Dilarang keras memberikan penjelasan berparagraf-paragraf kepada anggota grup! "
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA, pornografi, seksualitas, politik praktis, kekerasan, atau hal ilegal."
 )
@@ -45,10 +45,9 @@ admin_system_instruction = (
     "Sifatmu ramah, ceria, hangat, sangat patuh, dan berdedikasi penuh kepada Admin/Owner. "
     "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
     "Gunakan emoji secara natural dan fleksibel sesuai konteks. "
-    "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang cerdas, akurat, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele."
+    "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang cerdas, akurat, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele (cukup 2-4 kalimat yang padat dan jelas)."
 )
 
-# Fungsi untuk mendapatkan tanggal, hari, dan jam real-time Waktu Indonesia Barat (WIB)
 def get_indonesia_datetime_info() -> str:
     wib_tz = timezone(timedelta(hours=7))  # UTC+7 (WIB)
     now = datetime.now(wib_tz)
@@ -64,7 +63,6 @@ def get_indonesia_datetime_info() -> str:
 
     return f"Waktu Sekarang: {day_name}, {now.day} {month_name} {now.year} jam {now.strftime('%H:%M')} WIB"
 
-# Kata kunci untuk memicu Google Search Grounding HANYA saat dibutuhkan
 SEARCH_HINTS = [
     "berita", "hari ini", "terbaru", "harga", "cuaca",
     "skor", "jadwal", "kurs", "siapa presiden", "terkini",
@@ -83,12 +81,11 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
     headers = {"Content-Type": "application/json"}
 
-    # Sisipkan informasi tanggal dan jam real-time WIB ke dalam System Instruction
     current_time_str = get_indonesia_datetime_info()
     base_prompt = admin_system_instruction if is_admin else female_system_instruction
     system_prompt = f"{base_prompt}\n\n[INFO SISTEM REAL-TIME: {current_time_str}]"
 
-    max_tokens = 1024 if is_admin else 600
+    max_tokens = 300 if is_admin else 120  # Capped at 120 tokens for regular group members (1-2 sentences)
 
     if chat_id not in chat_histories:
         chat_histories[chat_id] = []
@@ -110,7 +107,6 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     try:
         resp = requests.post(url, headers=headers, json=payload, timeout=15)
 
-        # 🛡️ FAIL-SAFE RETRY: Jika Google Search tool ditolak (HTTP 400 Bad Request), coba lagi tanpa tools
         if resp.status_code == 400 and "tools" in payload:
             logger.warning("Payload tools ditolak oleh API Gemini (HTTP 400), mencoba kembali tanpa tools...")
             payload.pop("tools", None)
@@ -281,7 +277,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     try:
                         await chat.ban_member(user.id)
                         await chat.send_message(
-                            f"👢 Anggota <b>{html.escape(user.first_name)}</b> telah dikeluarkan otomatis (<i>Auto-Kick</i>) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
+                            f"BOOT Anggota <b>{html.escape(user.first_name)}</b> telah dikeluarkan otomatis (<i>Auto-Kick</i>) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
                             parse_mode="HTML"
                         )
                         no_username_tracker.pop(user.id, None)
@@ -491,7 +487,6 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         should_respond = is_mentioned or is_replied or is_called_nika
 
     if should_respond:
-        # Cek Cooldown untuk non-admin (USER_COOLDOWN = 8 detik)
         if not is_user_admin:
             now = time.time()
             last_call = last_ai_call.get(user_id, 0)
@@ -502,7 +497,6 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
 
-            # Jalankan API lewat run_in_executor agar kompatibel dengan Python 3.8
             loop = asyncio.get_running_loop()
             reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, text, is_user_admin)
 
@@ -546,7 +540,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Real-Time WIB Time Injection Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Short & Punchy Member Responses Enabled) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
