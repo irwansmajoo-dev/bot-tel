@@ -73,7 +73,6 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
 
     history = chat_histories[chat_id]
 
-    # Siapkan payload dengan menyertakan riwayat sebelumnya + pesan user saat ini
     payload = {
         "contents": history + [{"role": "user", "parts": [{"text": prompt}]}],
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -83,7 +82,6 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
         }
     }
 
-    # Aktifkan Google Search Grounding HANYA jika prompt mengandung kata kunci search
     if needs_search(prompt):
         payload["tools"] = [{"googleSearch": {}}]
 
@@ -103,18 +101,18 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
             if finish_reason and finish_reason not in ["STOP", "MAX_TOKENS"]:
                 logger.warning(f"Gemini finishReason warning: {finish_reason}")
 
-            if reply_text:
-                # Simpan ke riwayat HANYA jika request berhasil dan balasan tidak kosong
-                history.append({"role": "user", "parts": [{"text": prompt}]})
-                history.append({"role": "model", "parts": [{"text": reply_text}]})
+            if not reply_text:
+                reply_text = "Hmm, maksudnya gimana kak? Coba perjelas lagi ya! 😊"
 
-                # Sliding window riwayat (MAX_HISTORY_TURNS = 4)
-                if len(history) > MAX_HISTORY_TURNS * 2:
-                    chat_histories[chat_id] = history[-MAX_HISTORY_TURNS * 2:]
-                else:
-                    chat_histories[chat_id] = history
+            history.append({"role": "user", "parts": [{"text": prompt}]})
+            history.append({"role": "model", "parts": [{"text": reply_text}]})
 
-                return reply_text
+            if len(history) > MAX_HISTORY_TURNS * 2:
+                chat_histories[chat_id] = history[-MAX_HISTORY_TURNS * 2:]
+            else:
+                chat_histories[chat_id] = history
+
+            return reply_text
         elif "error" in data:
             err_msg = data['error'].get('message', 'Unknown')
             logger.error(f"Gemini REST API Error: {err_msg}")
@@ -476,7 +474,12 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # Jalankan API lewat run_in_executor agar kompatibel dengan Python 3.8
             loop = asyncio.get_running_loop()
             reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, text, is_admin=is_user_admin)
-            await update.message.reply_text(reply_text)
+
+            # Pastikan reply_text tidak kosong sebelum dikirim ke Telegram
+            if reply_text:
+                await update.message.reply_text(reply_text)
+            else:
+                await update.message.reply_text("Hmm, apa ya? 😊")
         except Exception as e:
             logger.error(f"Error Internal Answer Message: {e}")
 
@@ -509,7 +512,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Python 3.8 Compatible with run_in_executor) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Safe Empty Text Check) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
