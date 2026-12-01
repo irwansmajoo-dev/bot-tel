@@ -84,10 +84,16 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     }
 
     if needs_search(prompt):
-        payload["tools"] = [{"googleSearch": {}}]
+        payload["tools"] = [{"google_search": {}}]
 
     try:
         resp = requests.post(url, headers=headers, json=payload, timeout=15)
+
+        # 🛡️ FAIL-SAFE RETRY: Jika Google Search tool ditolak (HTTP 400 Bad Request), coba lagi tanpa tools
+        if resp.status_code == 400 and "tools" in payload:
+            logger.warning("Payload tools ditolak oleh API Gemini (HTTP 400), mencoba kembali tanpa tools...")
+            payload.pop("tools", None)
+            resp = requests.post(url, headers=headers, json=payload, timeout=15)
 
         if resp.status_code == 429:
             return "Duh, otakku agak ngebul nih kebanyakan mikir hari ini, istirahat sebentar ya kak! ☕✨"
@@ -519,7 +525,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Positional Executor & Model Fallback Fixed) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Fail-Safe Search Grounding Enabled) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
