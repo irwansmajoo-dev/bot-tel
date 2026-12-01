@@ -5,6 +5,7 @@ import asyncio
 import re
 import html
 import requests
+from datetime import datetime, timezone, timedelta
 from telegram import Update, ChatMember, ChatPermissions
 from telegram.ext import (
     Application,
@@ -34,7 +35,7 @@ female_system_instruction = (
     "Kepribadianmu: asik, santai, cerdas, agak witty (sedikit jenaka/sarkas tipis-tipis yang ramah dan menghibur), gaul, tidak jaim, tapi sangat membantu di grup. "
     "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek muda Indonesia (panggilan 'aku-kamu' atau 'kak'). "
     "Gunakan emoji secara natural dan fleksibel, hanya jika benar-benar pas dengan konteks obrolan. "
-    "PENTING (AKURASI & FAKTA): Jawablah dengan akurat, cerdas, dan berdasarkan fakta. Manfaatkan informasi pencarian web yang tersedia untuk memberikan jawaban paling *up-to-date*. "
+    "PENTING (AKURASI & FAKTA): Jawablah dengan akurat, cerdas, dan berdasarkan fakta. Manfaatkan informasi tanggal dan waktu real-time yang diberikan sistem. "
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA, pornografi, seksualitas, politik praktis, kekerasan, atau hal ilegal."
 )
@@ -46,6 +47,22 @@ admin_system_instruction = (
     "Gunakan emoji secara natural dan fleksibel sesuai konteks. "
     "KHUSUS UNTUK ADMIN/OWNER: Berikan jawaban yang cerdas, akurat, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele."
 )
+
+# Fungsi untuk mendapatkan tanggal, hari, dan jam real-time Waktu Indonesia Barat (WIB)
+def get_indonesia_datetime_info() -> str:
+    wib_tz = timezone(timedelta(hours=7))  # UTC+7 (WIB)
+    now = datetime.now(wib_tz)
+
+    days = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+    months = [
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+    ]
+
+    day_name = days[now.weekday()]
+    month_name = months[now.month - 1]
+
+    return f"Waktu Sekarang: {day_name}, {now.day} {month_name} {now.year} jam {now.strftime('%H:%M')} WIB"
 
 # Kata kunci untuk memicu Google Search Grounding HANYA saat dibutuhkan
 SEARCH_HINTS = [
@@ -66,7 +83,11 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
     headers = {"Content-Type": "application/json"}
 
-    system_prompt = admin_system_instruction if is_admin else female_system_instruction
+    # Sisipkan informasi tanggal dan jam real-time WIB ke dalam System Instruction
+    current_time_str = get_indonesia_datetime_info()
+    base_prompt = admin_system_instruction if is_admin else female_system_instruction
+    system_prompt = f"{base_prompt}\n\n[INFO SISTEM REAL-TIME: {current_time_str}]"
+
     max_tokens = 1024 if is_admin else 600
 
     if chat_id not in chat_histories:
@@ -481,7 +502,7 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
 
-            # Jalankan API lewat run_in_executor dengan argumen posisional (tanpa keyword arguments)
+            # Jalankan API lewat run_in_executor agar kompatibel dengan Python 3.8
             loop = asyncio.get_running_loop()
             reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, text, is_user_admin)
 
@@ -525,7 +546,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Fail-Safe Search Grounding Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Real-Time WIB Time Injection Enabled) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
