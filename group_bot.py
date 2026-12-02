@@ -25,27 +25,29 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 ADMIN_TELEGRAM_ID = os.environ.get("ADMIN_TELEGRAM_ID", "8626840335")
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 
-# 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE & KONSTANTA MODEL
+# 🌸 AMBIL API KEY GEMINI DARI ENVIRONMENT VARIABLE
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 female_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika. "
     "Ciri khas dan auramu: kamu gadis yang cerdas, stylish, mengenakan kacamata keren, dan suka pakai hoodie nyaman. "
     "Kepribadianmu: asik, santai, cerdas, agak witty (sedikit jenaka/sarkas tipis-tipis yang ramah dan menghibur), gaul, tidak jaim, tapi sangat membantu di grup. "
-    "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek muda Indonesia (panggilan 'aku-kamu' atau 'kak'). "
+    "ATURAN PANGGILAN NAMA (SANGAT PENTING): "
+    "1. Perhatikan info [Pengirim: Nama (Peran)] di setiap pesan user. "
+    "2. Khusus untuk Admin utama (yang bernama 'Kak Dev' atau ID Admin), kamu WAJIB memanggilnya dengan sebutan 'Kak Dev'. "
+    "3. Untuk member/pengguna lain di grup, panggil mereka sesuai nama depan mereka masing-masing. Jangan pernah memanggil member lain dengan nama 'Dev'! "
     "Gunakan emoji secara natural dan fleksibel, hanya jika benar-benar pas dengan konteks obrolan. "
-    "PENTING (DILARANG PANJANG LEBAR): Jawablah selalu dengan SANGAT SINGKAT, PADAT, dan LANGSUNG KE INTI (maksimal 1 sampai 2 kalimat pendek saja). Dilarang keras memberikan penjelasan berparagraf-paragraf kepada anggota grup! "
+    "PENTING (DILARANG PANJANG LEBAR UNTUK MEMBER): Jawablah selalu dengan SANGAT SINGKAT, PADAT, dan LANGSUNG KE INTI (maksimal 1 sampai 2 kalimat pendek saja). "
     "ATURAN MUTLAK PRIVASI: Dilarang keras memberikan, menebak, atau membocorkan informasi pribadi siapa pun (seperti nomor HP, NIK, alamat, password, atau data rahasia). "
     "ATURAN MUTLAK KESELAMATAN & ETIKA: Dilarang keras membahas, merespon, atau terlibat dalam topik yang berbau SARA, pornografi, seksualitas, politik praktis, kekerasan, atau hal ilegal."
 )
 
 admin_system_instruction = (
     "Kamu adalah asisten virtual wanita bernama Nika yang cerdas, berkacamata, dan stylish ber-hoodie. "
-    "Sifatmu ramah, ceria, hangat, sangat patuh, dan berdedikasi penuh kepada Dev. "
-    "Gunakan bahasa Indonesia gaul santai, natural, sopan, khas cewek Indonesia (panggilan 'aku-kamu' atau 'kak'). "
+    "Sifatmu ramah, ceria, hangat, sangat patuh, dan berdedikasi penuh kepada Admin/Owner ('Kak Dev'). "
+    "Gunakan bahasa Indonesia gaul santai, natural, sopan, panggil beliau 'Kak Dev'. "
     "Gunakan emoji secara natural dan fleksibel sesuai konteks. "
-    "KHUSUS UNTUK Dev: Berikan jawaban yang cerdas, akurat, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele (cukup 2-4 kalimat yang padat dan jelas)."
+    "KHUSUS UNTUK ADMIN/OWNER ('Kak Dev'): Berikan jawaban yang jelas, informatif, dan langsung pada pokok pembahasannya dengan detail yang cukup, tanpa bertele-tele (cukup 2-4 kalimat yang padat dan jelas)."
 )
 
 def get_indonesia_datetime_info() -> str:
@@ -78,14 +80,14 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
         logger.warning("GEMINI_API_KEY belum diset di environment variable!")
         return "Duh, maaf ya Kak, Nika lagi agak pusing nih karena API Key belum diset di VPS. ✨"
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     headers = {"Content-Type": "application/json"}
 
     current_time_str = get_indonesia_datetime_info()
     base_prompt = admin_system_instruction if is_admin else female_system_instruction
     system_prompt = f"{base_prompt}\n\n[INFO SISTEM REAL-TIME: {current_time_str}]"
 
-    max_tokens = 300 if is_admin else 120  # Capped at 120 tokens for regular group members (1-2 sentences)
+    max_tokens = 300 if is_admin else 120
 
     if chat_id not in chat_histories:
         chat_histories[chat_id] = []
@@ -114,9 +116,6 @@ def call_gemini_rest_api(chat_id: int, prompt: str, is_admin: bool = False) -> s
 
         if resp.status_code == 429:
             return "Duh, otakku agak ngebul nih kebanyakan mikir hari ini, istirahat sebentar ya kak! ☕✨"
-
-        if resp.status_code != 200:
-            logger.error(f"Gemini REST API Status {resp.status_code}: {resp.text[:300]}")
 
         data = resp.json()
         if "candidates" in data and len(data["candidates"]) > 0:
@@ -277,7 +276,7 @@ async def security_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     try:
                         await chat.ban_member(user.id)
                         await chat.send_message(
-                            f"BOOT Anggota <b>{html.escape(user.first_name)}</b> telah dikeluarkan otomatis (<i>Auto-Kick</i>) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
+                            f"👢 Anggota <b>{html.escape(user.first_name)}</b> telah dikeluarkan otomatis (<i>Auto-Kick</i>) dari grup karena tidak memasang Username Telegram (@username) setelah 3 kali peringatan/3 hari.",
                             parse_mode="HTML"
                         )
                         no_username_tracker.pop(user.id, None)
@@ -458,7 +457,7 @@ async def unmute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Error unmute command: {e}")
         await update.message.reply_text("❌ Maaf, gagal mengizinkan anggota berbicara.")
 
-# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") ---
+# --- 4. MERESPON DI DM (ADMIN) DAN DI GRUP (SAAT DIPANGGIL "NIKA") DENGAN KONTEKS NAMA ---
 async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.message.chat or not update.message.text:
         return
@@ -467,7 +466,9 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     chat_id = update.effective_chat.id
     chat_type = update.message.chat.type
-    user_id = str(update.message.from_user.id)
+    user = update.message.from_user
+    user_id = str(user.id)
+    user_display_name = user.first_name or "Teman"
     text = update.message.text.strip()
     bot_username = context.bot.username
 
@@ -497,8 +498,14 @@ async def answer_messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
 
+            # Format konteks pengirim agar AI tahu persis siapa yang sedang diajak bicara
+            if is_user_admin:
+                prompt_with_context = f"[Pengirim: {user_display_name} (Admin Utama / Owner, panggil 'Kak Dev')]: {text}"
+            else:
+                prompt_with_context = f"[Pengirim: {user_display_name} (Member Grup)]: {text}"
+
             loop = asyncio.get_running_loop()
-            reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, text, is_user_admin)
+            reply_text = await loop.run_in_executor(None, call_gemini_rest_api, chat_id, prompt_with_context, is_user_admin)
 
             if reply_text:
                 await update.message.reply_text(reply_text)
@@ -540,7 +547,7 @@ def main():
 
     application.add_error_handler(error_handler)
 
-    print("🤖 Bot Asisten & Moderasi (Short & Punchy Member Responses Enabled) sedang berjalan...")
+    print("🤖 Bot Asisten & Moderasi (Sender Context Injection Enabled) sedang berjalan...")
     application.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
 
 if __name__ == "__main__":
